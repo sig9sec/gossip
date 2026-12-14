@@ -90,7 +90,10 @@ impl EncryptedPrivateKey {
                     data.0.to_lowercase(),
                 ));
             }
-            Ok(data.1[0] as i8)
+            let Some(version) = data.1.first() else {
+                return Err(Error::InvalidEncryptedPrivateKey);
+            };
+            Ok(*version as i8)
         } else if self.0.len() == 64 {
             Ok(-1)
         } else {
@@ -210,9 +213,9 @@ impl PrivateKey {
                 data.0.to_lowercase(),
             ));
         }
-        match data.1[0] {
-            1 => Self::import_encrypted_v1(data.1, password),
-            2 => Self::import_encrypted_v2(data.1, password),
+        match data.1.first() {
+            Some(1) => Self::import_encrypted_v1(data.1, password),
+            Some(2) => Self::import_encrypted_v2(data.1, password),
             _ => Err(Error::InvalidEncryptedPrivateKey),
         }
     }
@@ -281,6 +284,10 @@ impl PrivateKey {
 
     // deprecated
     fn import_encrypted_v1(concatenation: Vec<u8>, password: &str) -> Result<PrivateKey, Error> {
+        if concatenation.len() < 32 {
+            return Err(Error::InvalidEncryptedPrivateKey);
+        }
+
         // Break into parts
         let salt: [u8; 16] = concatenation[..16].try_into()?;
         let iv: [u8; 16] = concatenation[16..32].try_into()?;
@@ -382,6 +389,37 @@ impl PrivateKey {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    // Encrypted private keys come from pasted text and files, so they can be anything.
+    // Malformed ones must be rejected with an error and never panic.
+    #[test]
+    fn test_malformed_encrypted_private_keys_do_not_panic() {
+        let hrp = *crate::HRP_NCRYPTSEC;
+        let payloads: Vec<Vec<u8>> = vec![
+            vec![],      // no version byte
+            vec![1],     // version 1, nothing else
+            vec![1, 0],  //
+            vec![1; 16], // version 1, not enough for salt and IV
+            vec![1; 32], // version 1, salt and IV but no ciphertext
+            vec![1; 44], // version 1, ciphertext too short for a key
+            vec![1; 80], // version 1, full size, wrong check value
+            vec![2],     // version 2, nothing else
+            vec![2; 90], // version 2, one byte short
+            vec![2; 91], // version 2, full size, will not decrypt
+            vec![3],     // unknown version
+        ];
+
+        for payload in payloads {
+            let encoded = bech32::encode::<bech32::Bech32>(hrp, &payload).unwrap();
+            let encrypted = EncryptedPrivateKey(encoded);
+
+            // The version may be reported, but it must not panic.
+            let _ = encrypted.version();
+
+            let imported = PrivateKey::import_encrypted(&encrypted, "nostr");
+            assert!(imported.is_err(), "import accepted {payload:?}");
+        }
+    }
 
     #[test]
     fn test_export_import() {

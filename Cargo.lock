@@ -3979,15 +3979,16 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "nip44"
 version = "0.1.0"
-source = "git+https://github.com/mikedilger/nip44?rev=61b72ea1c5bea60b1522f2cb6ea0166b92b39caf#61b72ea1c5bea60b1522f2cb6ea0166b92b39caf"
 dependencies = [
  "base64 0.22.1",
  "chacha20 0.9.1",
  "constant_time_eq",
+ "hex",
  "hkdf",
  "hmac 0.12.1",
  "rand_core 0.9.5",
  "secp256k1 0.31.1",
+ "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
