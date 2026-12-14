@@ -143,17 +143,6 @@ dependencies = [
 
 [[package]]
 name = "ahash"
-version = "0.7.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae442e79f0396cdfccee3e4380cc8d4a9fabbd23dc4a25e1bcc7f960693104ed"
-dependencies = [
- "getrandom 0.2.17",
- "once_cell",
- "version_check",
-]
-
-[[package]]
-name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
@@ -1692,7 +1681,7 @@ name = "eframe"
 version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
- "ahash 0.8.17",
+ "ahash",
  "bytemuck",
  "document-features",
  "egui",
@@ -1733,7 +1722,7 @@ version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
  "accesskit",
- "ahash 0.8.17",
+ "ahash",
  "bitflags 2.13.2",
  "emath",
  "epaint",
@@ -1779,7 +1768,7 @@ name = "egui-wgpu"
 version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
- "ahash 0.8.17",
+ "ahash",
  "bytemuck",
  "document-features",
  "egui",
@@ -1799,7 +1788,7 @@ version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
  "accesskit_winit",
- "ahash 0.8.17",
+ "ahash",
  "arboard",
  "bytemuck",
  "egui",
@@ -1818,7 +1807,7 @@ name = "egui_extras"
 version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
- "ahash 0.8.17",
+ "ahash",
  "egui",
  "enum-map",
  "log",
@@ -1832,7 +1821,7 @@ name = "egui_glow"
 version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
- "ahash 0.8.17",
+ "ahash",
  "bytemuck",
  "egui",
  "glow",
@@ -1938,7 +1927,7 @@ version = "0.31.1"
 source = "git+https://github.com/mikedilger/egui?rev=20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78#20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78"
 dependencies = [
  "ab_glyph",
- "ahash 0.8.17",
+ "ahash",
  "bytemuck",
  "ecolor",
  "emath",
@@ -2547,7 +2536,6 @@ dependencies = [
  "image",
  "indexmap",
  "lazy_static",
- "memoize",
  "mime_guess",
  "nostr-types",
  "paste",
@@ -2718,15 +2706,6 @@ dependencies = [
  "read-fonts",
  "smallvec",
  "yoke",
-]
-
-[[package]]
-name = "hashbrown"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
-dependencies = [
- "ahash 0.7.9",
 ]
 
 [[package]]
@@ -3640,15 +3619,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lru"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e999beba7b6e8345721bd280141ed958096a2e4abdf74f67ff4ce49b4b54e47a"
-dependencies = [
- "hashbrown 0.12.3",
-]
-
-[[package]]
 name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3710,29 +3680,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
-]
-
-[[package]]
-name = "memoize"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71e73b7be6eeec913659aed78e8c72208f5e9c6a5fb7e0831a491946fd234104"
-dependencies = [
- "lazy_static",
- "lru",
- "memoize-inner",
-]
-
-[[package]]
-name = "memoize-inner"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6dd8f89255d8ff313afabed9a3c83ef0993cc056679dfd001f5111a026f876f7"
-dependencies = [
- "lazy_static",
- "proc-macro2",
- "quote",
- "syn 1.0.109",
 ]
 
 [[package]]
@@ -5403,7 +5350,7 @@ version = "1.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3925b784c0bee6542637e425ed7511a63257bf11b7ecf51ffd845e2d24d9163"
 dependencies = [
- "ahash 0.8.17",
+ "ahash",
  "bitflags 2.13.2",
  "compact_str",
  "no-std-compat",
@@ -6184,17 +6131,6 @@ checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
 dependencies = [
  "kurbo",
  "siphasher",
-]
-
-[[package]]
-name = "syn"
-version = "1.0.109"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
-dependencies = [
- "proc-macro2",
- "quote",
- "unicode-ident",
 ]
 
 [[package]]
@@ -7874,7 +7810,7 @@ version = "0.30.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
 dependencies = [
- "ahash 0.8.17",
+ "ahash",
  "android-activity",
  "atomic-waker",
  "bitflags 2.13.2",

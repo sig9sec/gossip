@@ -12,16 +12,43 @@ use gossip_lib::blossom::PostMeta;
 use gossip_lib::comms::ToOverlordMessage;
 use gossip_lib::{DmChannel, PersonTable, Relay, Table, GLOBALS};
 use indexmap::IndexMap;
-use memoize::memoize;
 use nostr_types::{ContentSegment, NostrBech32, NostrUrl, ParsedTag, ShatteredContent, Tag};
+use std::cell::RefCell;
 use std::collections::HashMap;
 
-#[memoize]
+/// The inputs of the editor highlight together with the highlight computed from them.
+type HighlightCacheEntry = (Theme, String, Vec<String>, LayoutJob);
+
+thread_local! {
+    /// The last computed editor highlight.
+    ///
+    /// The editor asks for its highlight on every frame. While the text, the
+    /// theme and the interests are unchanged the work is repeated for nothing.
+    static LAST_HIGHLIGHT: RefCell<Option<HighlightCacheEntry>> = const { RefCell::new(None) };
+}
+
+/// Syntax highlighting for the text of the post editor.
 pub fn textarea_highlighter(theme: Theme, text: String, interests: Vec<String>) -> LayoutJob {
+    let cached = LAST_HIGHLIGHT.with(|last| {
+        last.borrow()
+            .as_ref()
+            .filter(|(t, s, i, _)| *t == theme && *s == text && *i == interests)
+            .map(|(_, _, _, job)| job.clone())
+    });
+    if let Some(job) = cached {
+        return job;
+    }
+
+    let job = compute_textarea_highlight(theme, &text, &interests);
+    LAST_HIGHLIGHT.with(|last| *last.borrow_mut() = Some((theme, text, interests, job.clone())));
+    job
+}
+
+fn compute_textarea_highlight(theme: Theme, text: &str, interests: &[String]) -> LayoutJob {
     let mut job = LayoutJob::default();
 
     // Shatter
-    let shattered_content = ShatteredContent::new(text.clone(), false);
+    let shattered_content = ShatteredContent::new(text.to_owned(), false);
 
     for segment in shattered_content.segments.iter() {
         match segment {
@@ -71,7 +98,7 @@ pub fn textarea_highlighter(theme: Theme, text: String, interests: Vec<String>) 
                 let mut found_interests: Vec<(usize, String)> = Vec::new();
 
                 // find all interests in chunk an remember position
-                for interest in &interests {
+                for interest in interests {
                     for (pos, str) in chunk.match_indices(interest) {
                         found_interests.push((pos, str.to_owned()));
                     }

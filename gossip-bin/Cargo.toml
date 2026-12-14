@@ -34,7 +34,6 @@ gossip-lib = { path = "../gossip-lib" }
 humansize = "2.1"
 image = { workspace = true }
 lazy_static = { workspace = true }
-memoize = "0.6"
 nostr-types = { workspace = true }
 paste = { workspace = true }
 qrcode = "0.15"
