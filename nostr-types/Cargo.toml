@@ -57,7 +57,7 @@ base64 = "0.23"
 bech32 = "0.11"
 cbc = { version = "0.1", features = [ "std" ] }
 chacha20poly1305 = "0.11"
-chacha20 = "0.9"
+chacha20 = "0.10"
 core-net = "0.1"
 derive_more = { version = "2.1", features = [ 'add', 'as_ref', 'deref', 'display', 'from', 'from_str', 'into'] }
 futures-util = { version = "0.3", optional = true, features = [ "sink" ] }
@@ -70,7 +70,6 @@ linkify = { git = "https://github.com/YGGverse/linkify.git", rev="9485ce3c5d6f7e
 nip44 = { path = "../nip44" } # vendored, see nip44/README.md
 num_cpus = "1"
 pbkdf2 = { version = "0.13", default-features = false, features = [ "hmac", "sha2" ] }
-rand_core = { version = "0.9", features = [ "os_rng" ] }
 rand = { version = "0.10", features = [ "thread_rng" ] }
 regex = "1.10"
 reqwest = { version = "0.13", default-features=false, features = ["brotli", "deflate", "gzip", "json", "stream"], optional = true }

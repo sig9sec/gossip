@@ -1083,17 +1083,6 @@ dependencies = [
 
 [[package]]
 name = "chacha20"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3613f74bd2eac03dad61bd53dbe620703d4371614fe0bc3b9f04dd36fe4e818"
-dependencies = [
- "cfg-if",
- "cipher 0.4.4",
- "cpufeatures 0.2.17",
-]
-
-[[package]]
-name = "chacha20"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
@@ -1111,7 +1100,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb"
 dependencies = [
  "aead",
- "chacha20 0.10.2",
+ "chacha20",
  "cipher 0.5.2",
  "poly1305",
 ]
@@ -1318,9 +1307,12 @@ dependencies = [
 
 [[package]]
 name = "constant_time_eq"
-version = "0.4.2"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
 
 [[package]]
 name = "convert_case"
@@ -2859,11 +2851,11 @@ checksum = "dfa686283ad6dd069f105e5ab091b04c62850d3e4cf5d67debad1933f55023df"
 
 [[package]]
 name = "hkdf"
-version = "0.12.4"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
+checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
 dependencies = [
- "hmac 0.12.1",
+ "hmac 0.13.0",
 ]
 
 [[package]]
@@ -3955,16 +3947,16 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 name = "nip44"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "chacha20 0.9.1",
+ "base64 0.23.1",
+ "chacha20",
  "constant_time_eq",
  "hex",
  "hkdf",
- "hmac 0.12.1",
- "rand_core 0.9.5",
+ "hmac 0.13.0",
+ "rand 0.10.5",
  "secp256k1 0.31.1",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
 ]
 
@@ -4049,7 +4041,7 @@ dependencies = [
  "base64 0.23.1",
  "bech32",
  "cbc",
- "chacha20 0.9.1",
+ "chacha20",
  "chacha20poly1305",
  "core-net",
  "derive_more",
@@ -4065,7 +4057,6 @@ dependencies = [
  "num_cpus",
  "pbkdf2 0.13.0",
  "rand 0.10.5",
- "rand_core 0.9.5",
  "regex",
  "reqwest",
  "scrypt",
@@ -5114,7 +5105,7 @@ version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
- "chacha20 0.10.2",
+ "chacha20",
  "getrandom 0.4.4",
  "rand_core 0.10.1",
 ]

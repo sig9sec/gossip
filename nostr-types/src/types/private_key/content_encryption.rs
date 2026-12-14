@@ -222,7 +222,7 @@ impl PrivateKey {
         let mut new_plaintext;
 
         let encrypt = |plaintext: &[u8]| -> String {
-            use chacha20::cipher::StreamCipher;
+            use chacha20::cipher::{KeyIvInit, StreamCipher};
             let mut shared_secret = self.shared_secret_nip44_v1(other);
             let mut output: Vec<u8> = Vec::with_capacity(1 + 24 + plaintext.len());
             output.resize(1 + 24, 0);
@@ -232,7 +232,8 @@ impl PrivateKey {
                 None => rand::rng().fill_bytes(&mut output[1..=24]),
             }
             output.extend(plaintext); // Plaintext (will encrypt in place)
-            let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), output[1..=24].into());
+            let nonce: [u8; 24] = output[1..25].try_into().unwrap();
+            let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), &nonce.into());
             shared_secret.zeroize();
             cipher.apply_keystream(&mut output[25..]);
             base64flex().encode(output)
@@ -272,7 +273,7 @@ impl PrivateKey {
         ciphertext: &str,
         padded: bool,
     ) -> Result<Vec<u8>, Error> {
-        use chacha20::cipher::StreamCipher;
+        use chacha20::cipher::{KeyIvInit, StreamCipher};
         let mut shared_secret = self.shared_secret_nip44_v1(other);
         let bytes = base64flex()
             .decode(ciphertext)
@@ -289,7 +290,8 @@ impl PrivateKey {
         let mut output: Vec<u8> = Vec::with_capacity(bytes[25..].len());
         output.extend(&bytes[25..]);
 
-        let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), bytes[1..=24].into());
+        let nonce: [u8; 24] = bytes[1..25].try_into().unwrap();
+        let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), &nonce.into());
         shared_secret.zeroize();
         cipher.apply_keystream(&mut output);
 

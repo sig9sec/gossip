@@ -2,8 +2,8 @@ use base64::Engine;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
 use chacha20::ChaCha20;
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
-use rand_core::{OsRng, TryRngCore};
+use hmac::{Hmac, KeyInit, Mac};
+use rand::Rng;
 use secp256k1::ecdh::shared_secret_point;
 use secp256k1::{Parity, PublicKey, SecretKey, XOnlyPublicKey};
 use sha2::Sha256;
@@ -119,8 +119,9 @@ fn encrypt_inner(
     let nonce = match override_random_nonce {
         Some(nonce) => nonce.to_owned(),
         None => {
+            // `rand::rng()` is seeded from the operating system and reseeds itself.
             let mut nonce: [u8; 32] = [0; 32];
-            OsRng.try_fill_bytes(&mut nonce)?;
+            rand::rng().fill_bytes(&mut nonce);
             nonce
         }
     };
