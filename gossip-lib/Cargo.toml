@@ -86,7 +86,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.11"
 speedy = { workspace = true }
-tempdir = "0.3"
+tempfile = "3"
 textnonce = "1"
 tiny-skia = "0.12"
 tokio = { workspace = true }

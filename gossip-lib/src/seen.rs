@@ -274,8 +274,13 @@ mod tests {
     // Storage's table handles are process-global. Use one isolated environment
     // for both these tests and the Overlord persistence tests.
     fn test_storage() -> &'static Storage {
-        static DIR: OnceLock<tempdir::TempDir> = OnceLock::new();
-        let dir = DIR.get_or_init(|| tempdir::TempDir::new("gossip-db-writes").unwrap());
+        static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+        let dir = DIR.get_or_init(|| {
+            tempfile::Builder::new()
+                .prefix("gossip-db-writes")
+                .tempdir()
+                .unwrap()
+        });
         crate::GLOBALS.storage.get_or_init(|| {
             let storage = Storage::new(dir.path(), true).unwrap();
             // Initialize lazy tables before passing explicit write transactions.

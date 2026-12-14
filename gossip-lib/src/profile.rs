@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
-use tempdir::TempDir;
+use tempfile::TempDir;
 
 #[cfg(windows)]
 use normpath::PathExt;
@@ -145,7 +145,7 @@ impl Profile {
             Error::from(format!("Failed to create LMDB directory: {}", e))
         })?;
 
-        let tmp_cache_dir = TempDir::new("cache")?;
+        let tmp_cache_dir = tempfile::Builder::new().prefix("cache").tempdir()?;
 
         Ok(Profile {
             base_dir,
