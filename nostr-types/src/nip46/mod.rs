@@ -18,6 +18,43 @@ pub use params::Nip46ConnectionParameters;
 mod prebunk;
 pub use prebunk::PreBunkerClient;
 
+/// A random alphanumeric string of `len` characters.
+///
+/// Request ids and connection secrets travel inside URIs and JSON, where
+/// `-`, `_`, `+`, `/` and `=` have a meaning of their own. This alphabet
+/// leaves them out. The characters are uniformly random.
+pub fn random_string(len: usize) -> String {
+    use rand::RngExt;
+
+    const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+    (0..len)
+        .map(|_| ALPHABET[rand::rng().random_range(0..ALPHABET.len())] as char)
+        .collect()
+}
+
+#[cfg(test)]
+mod random_string_tests {
+    #[test]
+    fn test_random_string() {
+        assert_eq!(super::random_string(0), "");
+        assert_eq!(super::random_string(32).len(), 32);
+
+        let all: String = (0..200).map(|_| super::random_string(64)).collect();
+        for c in all.chars() {
+            assert!(c.is_ascii_alphanumeric(), "{c:?} is not alphanumeric");
+        }
+        for expected in "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
+            assert!(
+                all.contains(expected),
+                "alphabet character {expected:?} never appeared"
+            );
+        }
+
+        assert_ne!(super::random_string(32), super::random_string(32));
+    }
+}
+
 /// This is a NIP-46 Bunker client
 #[derive(Debug)]
 pub struct BunkerClient {

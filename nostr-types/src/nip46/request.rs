@@ -22,7 +22,7 @@ impl Nip46Request {
     /// Create a new request object
     pub fn new(method: String, params: Vec<String>) -> Nip46Request {
         Nip46Request {
-            id: textnonce::TextNonce::new().into_string(),
+            id: super::random_string(32),
             method,
             params,
         }
