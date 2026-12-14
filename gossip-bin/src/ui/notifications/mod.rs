@@ -1,6 +1,6 @@
 use std::{cell::RefCell, ops::AddAssign, rc::Rc};
 
-use chrono::{DateTime, Local, Utc};
+use crate::date_ago::unixtime_to_string;
 use eframe::egui::{
     self, text::LayoutJob, vec2, Align, Color32, FontSelection, RichText, Sense, Style, Ui, Vec2,
 };
@@ -414,13 +414,6 @@ pub(super) fn update(app: &mut GossipUi, ui: &mut Ui) {
     if let Some(page) = new_page {
         app.set_page(ui.ctx(), page);
     }
-}
-
-fn unixtime_to_string(timestamp: i64) -> String {
-    let time: DateTime<Utc> = DateTime::from_timestamp(timestamp, 0).unwrap_or_default();
-    let local: DateTime<Local> = time.into();
-
-    local.format("%e %b %Y %T").to_string()
 }
 
 fn manage_style(theme: &Theme, style: &mut Style) {
