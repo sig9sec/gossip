@@ -21,7 +21,7 @@ use nostr_types::{
     RelayInformationDocument, RelayUrl, Signer, Tag, Unixtime,
 };
 use regex::Regex;
-use reqwest::{redirect::Policy, Client, Proxy, Response};
+use reqwest::{redirect::Policy, Proxy, Response};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -319,19 +319,15 @@ impl Minion {
                 )
             };
 
-            let connect_future = tokio::time::timeout(
-                std::time::Duration::new(connect_timeout_secs, 0),
-                async {
+            let connect_future =
+                tokio::time::timeout(std::time::Duration::new(connect_timeout_secs, 0), async {
                     use tokio_tungstenite::tungstenite::Error;
 
                     let maybe_tls_stream = if is_tls {
-                        use std::io::{
-                            Error as E,
-                            ErrorKind::{InvalidInput, Other},
-                        };
-
                         #[cfg(feature = "native-tls")]
                         {
+                            use std::io::{Error as E, ErrorKind::Other};
+
                             MaybeTlsStream::NativeTls(
                                 tokio_native_tls::TlsConnector::from(
                                     tokio_native_tls::native_tls::TlsConnector::new()
@@ -342,55 +338,34 @@ impl Minion {
                                 .map_err(|e| Error::Io(E::new(Other, e)))?,
                             )
                         }
+
                         #[cfg(not(feature = "native-tls"))]
                         {
-                            let mut root_cert_store = tokio_rustls::rustls::RootCertStore::empty();
+                            use std::io::{Error as E, ErrorKind::InvalidInput};
 
-                            #[cfg(feature = "rustls-tls")]
-                            {
-                                root_cert_store
-                                    .extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                            }
+                            // Which authorities to trust and which crypto provider
+                            // to use is decided in `crate::tls`.
+                            let root_cert_store =
+                                crate::tls::root_cert_store().map_err(Error::Io)?;
 
-                            #[cfg(feature = "rustls-tls-native")]
-                            {
-                                for cert in rustls_native_certs::load_native_certs().certs {
-                                    root_cert_store
-                                        .add(cert)
-                                        .map_err(|e| Error::Io(E::new(Other, e)))?;
-                                }
-                            }
+                            let config = tokio_rustls::rustls::ClientConfig::builder_with_provider(
+                                crate::tls::crypto_provider(),
+                            )
+                            .with_safe_default_protocol_versions()
+                            .map_err(std::io::Error::other)?
+                            .with_root_certificates(root_cert_store)
+                            .with_no_client_auth();
 
                             MaybeTlsStream::Rustls(
-                                tokio_rustls::TlsConnector::from(std::sync::Arc::new(
-                                    tokio_rustls::rustls::ClientConfig::builder_with_provider(
-                                        std::sync::Arc::new(
-                                            #[cfg(all(
-                                                any(feature = "rustls-tls", feature = "rustls-tls-native"),
-                                                feature = "ring"
-                                            ))]
-                                            tokio_rustls::rustls::crypto::ring::default_provider(),
-                                            #[cfg(all(
-                                                any(feature = "rustls-tls", feature = "rustls-tls-native"),
-                                                feature = "aws-lc-rs",
-                                                not(feature = "ring")
-                                            ))]
-                                            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
-                                        ),
+                                tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
+                                    .connect(
+                                        rustls_pki_types::ServerName::try_from(host)
+                                            .map_err(|e| Error::Io(E::new(InvalidInput, e)))?
+                                            .to_owned(),
+                                        stream,
                                     )
-                                    .with_safe_default_protocol_versions()
-                                    .map_err(|e| Error::Io(E::new(Other, e)))?
-                                    .with_root_certificates(root_cert_store)
-                                    .with_no_client_auth(),
-                                ))
-                                .connect(
-                                    rustls_pki_types::ServerName::try_from(host)
-                                        .map_err(|e| Error::Io(E::new(InvalidInput, e)))?
-                                        .to_owned(),
-                                    stream,
-                                )
-                                .await
-                                .map_err(|e| Error::Io(E::new(Other, e)))?,
+                                    .await
+                                    .map_err(std::io::Error::other)?,
                             )
                         }
                     } else {
@@ -405,8 +380,7 @@ impl Minion {
                     .await?;
 
                     Ok::<_, Error>((ws_stream, response))
-                },
-            );
+                });
 
             let websocket_stream;
             let response;
@@ -534,10 +508,11 @@ impl Minion {
             tracing::debug!(
                 "Begin proxied ({socks5_proxy_address}) NIP-11 connection to `{url}`..."
             );
-            Client::builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
+            crate::tls::client_builder()
+                .proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
         } else {
             tracing::debug!("Begin direct NIP-11 connection to `{url}`...");
-            Client::builder()
+            crate::tls::client_builder()
         }
         .timeout(fetcher_timeout)
         .redirect(Policy::none())

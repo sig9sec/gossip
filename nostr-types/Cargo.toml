@@ -35,8 +35,8 @@ native-tls = [
 
 # Use Rust TLS code with WebPKI compiled-in root certs
 rustls-tls = [
+  "dep:webpki-root-certs",
   "reqwest/rustls",
-  "reqwest/webpki-roots",
   "tungstenite/rustls-tls-webpki-roots",
   "tokio-tungstenite/rustls-tls-webpki-roots"
 ]
@@ -44,7 +44,6 @@ rustls-tls = [
 # Use Rust TLS  code with native root certs
 rustls-tls-native = [
   "reqwest/rustls",
-  "reqwest/rustls-native-certs",
   "tungstenite/rustls-tls-native-roots",
   "tokio-tungstenite/rustls-tls-native-roots"
 ]
@@ -87,6 +86,7 @@ tracing = "0.1"
 tungstenite = { version = "0.30", default-features = false, optional = true }
 unicode-normalization = "0.1"
 url = "2.5"
+webpki-root-certs = { version = "1.0", optional = true }
 zeroize = "1.8"
 indexmap = { version = "2.14", features = ["serde"] }
 

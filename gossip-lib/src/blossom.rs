@@ -225,7 +225,7 @@ impl Blossom {
 /// Shared client builder logic
 fn client_for(url: &str) -> Result<Client, Error> {
     fn client_builder(connect_timeout: Duration, timeout: Duration) -> reqwest::ClientBuilder {
-        Client::builder()
+        crate::tls::client_builder()
             .gzip(false)
             .brotli(false)
             .deflate(false)

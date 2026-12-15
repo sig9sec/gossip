@@ -417,7 +417,7 @@ impl Fetcher {
     fn init(&self) -> Result<(), Error> {
         /// Shared client build logic
         fn client_builder(connect_timeout: Duration, timeout: Duration) -> reqwest::ClientBuilder {
-            Client::builder()
+            crate::tls::client_builder()
                 .gzip(true)
                 .brotli(true)
                 .deflate(true)

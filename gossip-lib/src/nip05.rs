@@ -177,7 +177,7 @@ pub fn parse_nip05(nip05: &str) -> Result<(String, String), Error> {
 }
 
 async fn fetch_nip05(user: &str, domain: &str) -> Result<Nip05, Error> {
-    use reqwest::{redirect::Policy, Client, Proxy};
+    use reqwest::{redirect::Policy, Proxy};
 
     // FIXME add user-agent if configured
 
@@ -193,10 +193,10 @@ async fn fetch_nip05(user: &str, domain: &str) -> Result<Nip05, Error> {
         tracing::debug!(
             "Begin proxied ({socks5_proxy_address}) NIP-05 manifest request to `{domain}`..."
         );
-        Client::builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
+        crate::tls::client_builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
     } else {
         tracing::debug!("Begin direct NIP-05 manifest request to `{domain}`...");
-        Client::builder()
+        crate::tls::client_builder()
     }
     .timeout(std::time::Duration::new(60, 0))
     .redirect(Policy::none()) // see NIP-05

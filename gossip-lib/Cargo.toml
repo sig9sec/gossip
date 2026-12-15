@@ -29,10 +29,9 @@ native-tls = [
 rustls-tls = [
   "dep:rustls-pki-types",
   "dep:tokio-rustls",
-  "dep:webpki-roots",
+  "dep:webpki-root-certs",
   "nostr-types/rustls-tls",
   "reqwest/rustls",
-  "reqwest/webpki-roots",
   "tungstenite/rustls-tls-webpki-roots",
   "tokio-tungstenite/rustls-tls-webpki-roots",
 ]
@@ -44,7 +43,6 @@ rustls-tls-native = [
   "dep:tokio-rustls",
   "nostr-types/rustls-tls-native",
   "reqwest/rustls",
-  "reqwest/rustls-native-certs",
   "tungstenite/rustls-tls-native-roots",
   "tokio-tungstenite/rustls-tls-native-roots"
 ]
@@ -106,7 +104,7 @@ tokio-native-tls = { version = "0.3", optional = true }
 tokio-rustls = { version = "0.26", default-features = false, optional = true }
 rustls-pki-types = { version = "1.14", optional = true }
 rustls-native-certs = { version = "0.8", optional = true }
-webpki-roots = { version = "1.0", optional = true }
+webpki-root-certs = { version = "1.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 normpath = "1.1"

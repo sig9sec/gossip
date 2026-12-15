@@ -32,7 +32,7 @@ use nostr_types::{
 };
 use rand::RngExt;
 use regex::Regex;
-use reqwest::{Client, Proxy};
+use reqwest::Proxy;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -4217,12 +4217,12 @@ impl Overlord {
             tracing::debug!(
                 "Begin proxied ({socks5_proxy_address}) overlord::zap_start connection to `{url}`..."
             );
-            Client::builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
+            crate::tls::client_builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
         } else {
             tracing::debug!(
                 "Begin direct overlord::zap_start connection to `{url}`..."
             );
-            Client::builder()
+            crate::tls::client_builder()
         }
         .timeout(std::time::Duration::new(15, 0))
         .gzip(true)
@@ -4428,13 +4428,14 @@ impl Overlord {
                 "Begin proxied ({socks5_proxy_address}) overlord::zap connection to `{}`...",
                 url.as_str()
             );
-            Client::builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
+            crate::tls::client_builder()
+                .proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
         } else {
             tracing::debug!(
                 "Begin direct overlord::zap connection to `{}`...",
                 url.as_str()
             );
-            Client::builder()
+            crate::tls::client_builder()
         }
         .timeout(std::time::Duration::new(15, 0))
         .gzip(true)
