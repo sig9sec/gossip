@@ -2,9 +2,9 @@ name: Linux
 
 on:
   push:
-    branches: [ "yggverse" ]
+    branches: [ "master" ]
   pull_request:
-    branches: [ "yggverse" ]
+    branches: [ "master" ]
 
 env:
   CARGO_TERM_COLOR: always
@@ -12,13 +12,41 @@ env:
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
-    - run: rustup update
-    - run: cargo fmt --all -- --check
-    - run: cargo clippy --all-targets
-    - run: cargo build --verbose
-    - run: cargo test --verbose
+      # actions/checkout v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: rustup update
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets
+      - run: cargo build --locked
+      - run: cargo test --locked
+
+  tls-flavors:
+    # The TLS backend is chosen with cargo features, and each choice compiles
+    # different code. Only the default flavor is covered by the build job.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - rustls-tls-native,aws-lc-rs
+          - rustls-tls,aws-lc-rs
+          - rustls-tls-native,ring
+          - rustls-tls,ring
+          - native-tls
+    steps:
+      # actions/checkout v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: rustup update
+      - run: cargo clippy --locked --all-targets --no-default-features --features ${{ matrix.features }}
+
+  audit:
+    # Fails on a vulnerability in Cargo.lock, unless .cargo/audit.toml accepts
+    # it and says why.
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit

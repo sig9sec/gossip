@@ -1,0 +1,23 @@
+# Advisories that are accepted for now, each with the reason. `cargo audit`
+# fails on any other vulnerability in Cargo.lock.
+#
+# A comment also says what would make the entry obsolete. Remove the entry
+# when that happens, so that the list does not outlive its reasons.
+#
+# Warnings about unmaintained crates do not fail the audit. They are listed in
+# the output for whoever wants to work on them.
+
+[advisories]
+ignore = [
+    # quick-xml 0.30 only runs at build time, inside zbus-lockstep, which
+    # parses the DTD files that ship with zbus. No untrusted XML reaches it.
+    # Obsolete once the pinned egui 0.31 fork is replaced, because egui brings
+    # zbus 4 in through its accessibility support.
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
+    # ringbuf 0.3 is only compiled with the optional video-ffmpeg feature,
+    # through the pinned egui-video fork. The bug needs an element whose
+    # Drop panics while a stream is skipped or cleared.
+    # Obsolete once egui-video is replaced by a release on a current egui.
+    "RUSTSEC-2026-0293",
+]
