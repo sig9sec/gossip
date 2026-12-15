@@ -25,9 +25,63 @@ pub(crate) fn test_storage() -> &'static Storage {
             .tempdir()
             .unwrap()
     });
-    GLOBALS
+    let storage = GLOBALS
         .storage
-        .get_or_init(|| Storage::new(dir.path(), true).unwrap())
+        .get_or_init(|| Storage::new(dir.path(), true).unwrap());
+
+    // As at startup, every table is opened before a test takes a transaction.
+    // Tests run in parallel and share the tables.
+    storage.open_tables().unwrap();
+
+    storage
+}
+
+#[cfg(test)]
+mod open_tables_tests {
+    /// Every table has to be opened by `Storage::open_tables` before any
+    /// transaction is taken, see the documentation there. A table that is added
+    /// without being listed there is caught here.
+    #[test]
+    fn every_table_is_opened_at_startup() {
+        use regex::Regex;
+        use std::fs;
+
+        let accessor = Regex::new(r"fn (db_[a-z0-9_]+)\(&self\)").unwrap();
+        let record_table = Regex::new(r"impl Table for (\w+)").unwrap();
+        let opener = include_str!("mod.rs");
+
+        let mut missing = Vec::new();
+        let mut found = 0;
+        for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/storage")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let source = fs::read_to_string(&path).unwrap();
+            for name in accessor.captures_iter(&source) {
+                found += 1;
+                if !opener.contains(&format!("self.{}()?;", &name[1])) {
+                    missing.push(name[1].to_string());
+                }
+            }
+            for name in record_table.captures_iter(&source) {
+                // A table that only a test defines is skipped. Their names say so.
+                if name[1].contains("Test") {
+                    continue;
+                }
+                found += 1;
+                if !opener.contains(&format!("{}::db()?;", &name[1])) {
+                    missing.push(name[1].to_string());
+                }
+            }
+        }
+
+        assert!(found > 30, "the storage sources were not scanned");
+        assert!(
+            missing.is_empty(),
+            "these tables are not opened by `Storage::open_tables`: {missing:?}"
+        );
+    }
 }
 
 // new tables
@@ -254,33 +308,70 @@ impl Storage {
     }
 
     /// Initialize and migrate the database
-    pub async fn init(&self) -> Result<(), Error> {
-        // We have to trigger all of the current-version databases into existence
-        // because otherwise there will be MVCC visibility problems later having
-        // different transactions in parallel
-        //
-        // old-version databases will be handled by their migration code and only
-        // triggered into existence if their migration is necessary.
-        self.db_event_akci_index()?;
-        self.db_event_kci_index()?;
-        self.db_event_tci_index()?;
-        self.db_events()?;
-        self.db_event_seen_on_relay()?;
-        self.db_event_viewed()?;
-        self.db_hashtags()?;
-        self.db_nip46servers()?;
-        self.db_person_relays()?;
-        self.db_relationships_by_id()?;
-        self.db_relationships_by_addr()?;
-        self.db_relays()?;
-        self.db_unindexed_giftwraps()?;
-        self.db_person_lists()?;
-        self.db_person_lists_metadata()?;
-        self.db_fof()?;
+    /// Open every table, before any transaction is taken.
+    ///
+    /// A table opens itself on first use, and opening one takes a write
+    /// transaction. LMDB allows a single write transaction at a time, so a table
+    /// opened for the first time from inside another write transaction waits
+    /// forever for a lock that its own thread holds, and every later writer
+    /// waits behind it. Opening all tables here makes sure that first use always
+    /// finds them open. It also gives every table MVCC visibility from the start,
+    /// instead of each table becoming visible when it happens to be touched.
+    ///
+    /// Each table opens in its own short transaction on purpose: LMDB limits the
+    /// number of named tables that a single transaction may touch.
+    ///
+    /// Every table accessor has to be listed here. The test
+    /// `every_table_is_opened_at_startup` checks that.
+    pub(crate) fn open_tables(&self) -> Result<(), Error> {
         self.db_configured_handlers()?;
-        PersonTable::db()?;
+        self.db_event_akci_index()?;
+        self.db_event_ek_c_index1()?;
+        self.db_event_ek_pk_index1()?;
+        self.db_event_kci_index()?;
+        self.db_event_seen_on_relay()?;
+        self.db_event_seen_on_relay1()?;
+        self.db_event_tci_index()?;
+        self.db_event_viewed()?;
+        self.db_event_viewed1()?;
+        self.db_events()?;
+        self.db_events3()?;
+        self.db_fof()?;
+        self.db_general()?;
+        self.db_hashtags()?;
+        self.db_hashtags1()?;
+        self.db_nip46servers()?;
+        self.db_nip46servers1()?;
+        self.db_nip46servers2()?;
+        self.db_people2()?;
+        self.db_person_lists()?;
+        self.db_person_lists2()?;
+        self.db_person_lists_metadata()?;
+        self.db_person_lists_metadata3()?;
+        self.db_person_relays()?;
+        self.db_person_relays1()?;
+        self.db_person_relays2()?;
+        self.db_relationships_by_addr()?;
+        self.db_relationships_by_addr1()?;
+        self.db_relationships_by_addr2()?;
+        self.db_relationships_by_addr3()?;
+        self.db_relationships_by_id()?;
+        self.db_relationships_by_id1()?;
+        self.db_relationships_by_id2()?;
+        self.db_relays()?;
+        self.db_relays2()?;
+        self.db_relays3()?;
+        self.db_unindexed_giftwraps()?;
+        self.db_unindexed_giftwraps1()?;
         FollowingsTable::db()?;
         HandlersTable::db()?;
+        Person3Table::db()?;
+        Person4Table::db()?;
+        Ok(())
+    }
+
+    pub async fn init(&self) -> Result<(), Error> {
+        self.open_tables()?;
 
         // Do migrations
         match self.read_migration_level()? {

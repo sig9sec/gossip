@@ -326,53 +326,128 @@ impl<I: Record> Iterator for TableIterator<'_, I> {
     }
 }
 
+/// A table that only the tests below define and use.
+///
+/// Every real table is opened when the storage starts, see `Storage::open_tables`.
+/// This one is not, so a test can be the first to open it and exercise the
+/// opening on first use.
+#[cfg(test)]
+struct TestOnlyTable;
+
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+struct TestOnlyRecord(String);
+
+#[cfg(test)]
+impl ByteRep for TestOnlyRecord {
+    fn to_bytes(&self) -> Result<Vec<u8>, Error> {
+        Ok(self.0.as_bytes().to_vec())
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let text = std::str::from_utf8(bytes)?;
+        Ok(TestOnlyRecord(text.to_owned()))
+    }
+}
+
+#[cfg(test)]
+impl Record for TestOnlyRecord {
+    type Key = String;
+
+    fn new(k: Self::Key) -> Option<Self> {
+        Some(TestOnlyRecord(k))
+    }
+
+    fn key(&self) -> Self::Key {
+        self.0.clone()
+    }
+}
+
+#[cfg(test)]
+impl Table for TestOnlyTable {
+    type Item = TestOnlyRecord;
+
+    fn lmdb_name() -> &'static str {
+        "test_only"
+    }
+
+    fn db() -> Result<Database<Bytes, Bytes>, Error> {
+        use std::sync::{Mutex, OnceLock};
+
+        static LOCK: Mutex<()> = Mutex::new(());
+        static DB: OnceLock<Database<Bytes, Bytes>> = OnceLock::new();
+
+        if let Some(db) = DB.get() {
+            return Ok(*db);
+        }
+
+        // Lock. This drops when anything returns.
+        let _lock = LOCK.lock();
+
+        // In case of a race, it is already open.
+        if let Some(db) = DB.get() {
+            return Ok(*db);
+        }
+
+        let mut txn = GLOBALS.db().env.write_txn()?;
+        let db = GLOBALS
+            .db()
+            .env
+            .database_options()
+            .types::<Bytes, Bytes>()
+            .name(Self::lmdb_name())
+            .create(&mut txn)?;
+        txn.commit()?;
+
+        Ok(*DB.get_or_init(|| db))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{test_storage, Person3Table, PersonTable};
+    use crate::storage::{test_storage, PersonTable};
     use nostr_types::PublicKey;
-    use std::{sync::mpsc, thread, time::Duration};
+    use std::sync::mpsc;
+    use std::{thread, time::Duration};
 
     #[test]
-    fn read_record_initializes_a_missing_table() {
+    fn read_record_opens_a_table_on_first_use() {
         let storage = test_storage();
-        let key = PublicKey::from_bytes(&[43; 32], false).unwrap();
+        let key = "first".to_string();
 
-        // Use the migration table so this test doesn't depend on whether the
-        // writer-contention test has already opened the current person table.
-        let txn = storage.get_read_txn().unwrap();
+        // No other test or startup code opens this table.
+        let txn = storage.env.read_txn().unwrap();
         assert!(storage
             .env
-            .open_database::<Bytes, Bytes>(&txn, Some(Person3Table::lmdb_name()))
+            .open_database::<Bytes, Bytes>(&txn, Some(TestOnlyTable::lmdb_name()))
             .unwrap()
             .is_none());
         drop(txn);
 
-        assert!(Person3Table::read_record(key, None).unwrap().is_none());
-        let txn = storage.get_read_txn().unwrap();
+        assert!(TestOnlyTable::read_record(key.clone(), None)
+            .unwrap()
+            .is_none());
+        let txn = storage.env.read_txn().unwrap();
         assert!(storage
             .env
-            .open_database::<Bytes, Bytes>(&txn, Some(Person3Table::lmdb_name()))
+            .open_database::<Bytes, Bytes>(&txn, Some(TestOnlyTable::lmdb_name()))
             .unwrap()
             .is_some());
         txn.commit().unwrap();
 
-        Person3Table::create_record_if_missing(key, None).unwrap();
+        TestOnlyTable::create_record_if_missing(key.clone(), None).unwrap();
         assert_eq!(
-            Person3Table::read_record(key, None)
+            TestOnlyTable::read_record(key.clone(), None)
                 .unwrap()
-                .unwrap()
-                .pubkey,
-            key
+                .unwrap(),
+            TestOnlyRecord(key)
         );
     }
-
     #[test]
     fn read_record_does_not_wait_for_writer() {
         let storage = test_storage();
         let key = PublicKey::from_bytes(&[42; 32], false).unwrap();
-        // Initialize the lazy table before any operation starts a write transaction.
-        PersonTable::db().unwrap();
         PersonTable::create_record_if_missing(key, None).unwrap();
         let writer = storage.get_write_txn().unwrap();
         let (send, receive) = mpsc::channel();
