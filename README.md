@@ -1,7 +1,7 @@
 # Gossip
 
-![Linux](https://github.com/yggverse/gossip/actions/workflows/linux.yml/badge.svg)
-[![Dependencies](https://deps.rs/repo/github/yggverse/gossip/status.svg)](https://deps.rs/repo/github/yggverse/gossip)
+![Linux](https://github.com/sig9sec/gossip/actions/workflows/linux.yml/badge.svg)
+[![Dependencies](https://deps.rs/repo/github/sig9sec/gossip/status.svg)](https://deps.rs/repo/github/sig9sec/gossip)
 
 ## Gossip is a desktop client for NOSTR
 
