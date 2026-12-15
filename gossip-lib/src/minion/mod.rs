@@ -300,16 +300,19 @@ impl Minion {
                 tracing::debug!(
                     "Begin proxied ({socks5_proxy_address}) WebSocket connection to `{url}`..."
                 );
-                match socks5_proxy_address.parse::<std::net::SocketAddr>() {
-                    Ok(proxy_addr) => Stream::Socks5(
-                        Socks5Stream::connect(proxy_addr, (socket_host(host), port))
-                            .await
-                            .map_err(|e| {
-                                tokio_tungstenite::tungstenite::Error::Io(std::io::Error::other(e))
-                            })?,
-                    ),
-                    Err(e) => panic!("Unexpected SOCKS5 proxy address: {e}"), // validate form on save this value
-                }
+                // The proxy is a host name or an IP address, and a port.
+                let (proxy_host, proxy_port) =
+                    crate::proxy::split_proxy_address(&socks5_proxy_address)?;
+                Stream::Socks5(
+                    Socks5Stream::connect(
+                        (proxy_host.as_str(), proxy_port),
+                        (socket_host(host), port),
+                    )
+                    .await
+                    .map_err(|e| {
+                        tokio_tungstenite::tungstenite::Error::Io(std::io::Error::other(e))
+                    })?,
+                )
             } else {
                 tracing::debug!("Begin direct WebSocket connection to `{url}`...");
                 Stream::Direct(

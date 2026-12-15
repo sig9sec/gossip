@@ -350,7 +350,23 @@ impl UnsavedSettings {
         }
     }
 
+    /// Check the settings that have to make sense on their own.
+    ///
+    /// A setting that would only fail later, deep inside a connection, is
+    /// rejected here where the user can still fix it.
+    fn validate(&self) -> Result<(), Error> {
+        use gossip_lib::split_proxy_address;
+
+        if !self.socks5_proxy_address.trim().is_empty() {
+            split_proxy_address(&self.socks5_proxy_address)?;
+        }
+
+        Ok(())
+    }
+
     pub fn save(&self) -> Result<(), Error> {
+        self.validate()?;
+
         let mut txn = GLOBALS.db().get_write_txn()?;
         save_setting!(log_n, self, txn);
         save_setting!(login_at_startup, self, txn);

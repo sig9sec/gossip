@@ -83,7 +83,8 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, _frame: &mut eframe::Fra
     });
 
     ui.horizontal(|ui| {
-        let hint = "Use [host]:port notation for IPv6";
+        let hint = "A host name or IP address and a port, for example 127.0.0.1:9050. \
+Without a port, 1080 is used. Write an IPv6 address in brackets: [::1]:9050";
         ui.label("SOCKS5 host:port for outgoing connections:")
             .on_hover_text(hint);
         ui.text_edit_singleline(&mut app.unsaved_settings.socks5_proxy_address)

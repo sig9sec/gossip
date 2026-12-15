@@ -70,6 +70,10 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, frame: &mut eframe::Fram
 
                 if let Err(e) = app.unsaved_settings.save() {
                     tracing::error!("Error saving settings: {}", e);
+                    gossip_lib::GLOBALS
+                        .status_queue
+                        .write()
+                        .write(format!("Settings were not saved: {e}"));
                 }
 
                 if dpi_changed {

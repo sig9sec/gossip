@@ -128,6 +128,8 @@ pub use pending::Pending;
 pub use pending::PendingItem;
 
 mod people;
+mod proxy;
+pub use proxy::split_proxy_address;
 pub use people::{
     hash_person_list_event, FollowList, People, Person, PersonList, PersonListMetadata,
 };
