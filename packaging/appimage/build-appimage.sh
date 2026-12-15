@@ -45,8 +45,16 @@ ln -s gossip.png AppDir/.DirIcon
 ln -s usr/share/applications/gossip.desktop AppDir/gossip.desktop
 ln -s usr/share/icons/hicolor/128x128/apps/gossip.png AppDir/gossip.png
 
-# Get appimagetool
-wget "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
+# Get appimagetool.
+#
+# The "continuous" release is replaced in place by its maintainers and publishes
+# no checksum. The one below is of the build that was current when this was
+# written, so a download that silently changed is rejected. To move to a newer
+# build, download it, check it, and update the checksum.
+APPIMAGETOOL=appimagetool-x86_64.AppImage
+APPIMAGETOOL_SHA256=b90f4a8b18967545fda78a445b27680a1642f1ef9488ced28b65398f2be7add2
+wget "https://github.com/AppImage/AppImageKit/releases/download/continuous/$APPIMAGETOOL"
+echo "$APPIMAGETOOL_SHA256  $APPIMAGETOOL" | sha256sum --check --
 chmod a+x appimagetool-x86_64.AppImage
 
 # Use appimagetool to build the AppImage
