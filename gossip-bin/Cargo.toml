@@ -29,8 +29,8 @@ egui-winit = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f79
 egui_extras = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78", features = [ "syntect" ] }
 egui-file-dialog = "0.10.0"
 egui-video = { git = "https://github.com/mikedilger/egui-video", rev = "a6f335cfe0aa6824bf2d6fefbaaee27f7eca1a4e", features = [ "from_bytes" ], optional = true }
-gossip-cache = { path = "../gossip-cache" }
-gossip-lib = { path = "../gossip-lib" }
+gossip-cache = { path = "../gossip-cache", default-features = false }
+gossip-lib = { path = "../gossip-lib", default-features = false }
 humansize = "2.1"
 image = { workspace = true }
 lazy_static = { workspace = true }

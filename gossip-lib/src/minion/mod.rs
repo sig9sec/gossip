@@ -337,7 +337,7 @@ impl Minion {
                                     tokio_native_tls::native_tls::TlsConnector::new()
                                         .map_err(|e| Error::Io(E::new(Other, e)))?,
                                 )
-                                .connect(&host, stream)
+                                .connect(host, stream)
                                 .await
                                 .map_err(|e| Error::Io(E::new(Other, e)))?,
                             )

@@ -7,8 +7,19 @@ license = "MIT"
 repository = "https://github.com/yggverse/gossip"
 edition = "2024"
 
+[features]
+default = ["rustls-tls-native", "aws-lc-rs"]
+
+aws-lc-rs = ["gossip-lib/aws-lc-rs"]
+native-tls = ["gossip-lib/native-tls"]
+ring = ["gossip-lib/ring"]
+rustls-tls = ["gossip-lib/rustls-tls"]
+rustls-tls-native = ["gossip-lib/rustls-tls-native"]
+
 [dependencies]
-gossip-lib = { path = "../gossip-lib" }
+# The TLS features are selected by the program that uses this crate, so the
+# defaults of gossip-lib are not pulled in here. They are forwarded instead.
+gossip-lib = { path = "../gossip-lib", default-features = false }
 nostr-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
