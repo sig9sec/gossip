@@ -95,7 +95,7 @@ mod fetcher;
 pub use fetcher::{FetchResult, Fetcher};
 
 mod filter_set;
-mod tls;
+pub mod tls;
 
 mod globals;
 pub use globals::{Globals, GLOBALS};
@@ -129,10 +129,10 @@ pub use pending::PendingItem;
 
 mod people;
 mod proxy;
-pub use proxy::split_proxy_address;
 pub use people::{
     hash_person_list_event, FollowList, People, Person, PersonList, PersonListMetadata,
 };
+pub use proxy::split_proxy_address;
 
 mod person_relay;
 pub use person_relay::PersonRelay;
