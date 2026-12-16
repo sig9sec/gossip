@@ -47,6 +47,9 @@ pub use switch::Switch;
 mod textedit;
 pub use textedit::TextEdit;
 
+mod json_view;
+pub(super) use json_view::json_view;
+
 use super::assets::Assets;
 use super::{GossipUi, Theme};
 

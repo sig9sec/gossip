@@ -93,12 +93,8 @@ impl<'a> Notification<'a> for Nip46Request {
                                     "NIP-46 Request from '{}'. Allow {}?",
                                     self.client_name, self.command.method
                                 );
-                                widgets::truncated_label(
-                                    ui,
-                                    text,
-                                    ui.available_width(),
-                                )
-                                .on_hover_text(self.command.params.join(", "));
+                                widgets::truncated_label(ui, text, ui.available_width())
+                                    .on_hover_text(self.command.params.join(", "));
                             });
 
                             strip.cell(|ui| {
@@ -124,7 +120,11 @@ impl<'a> Notification<'a> for Nip46Request {
                                                 ToOverlordMessage::Nip46ServerOpApprovalResponse(
                                                     self.account,
                                                     self.command.clone(),
-                                                    if self.remember { Approval::Always } else { Approval::Once },
+                                                    if self.remember {
+                                                        Approval::Always
+                                                    } else {
+                                                        Approval::Once
+                                                    },
                                                 ),
                                             );
                                         }
@@ -142,40 +142,33 @@ impl<'a> Notification<'a> for Nip46Request {
                 strip.cell(|ui| {
                     egui::CollapsingHeader::new("Details")
                         .id_salt(&self.command.id)
-                        .show_unindented(ui, |ui| {
-                            match &*self.command.method {
-                                "sign_event" => {
-                                    if !self.command.params.is_empty() {
-                                        if let Ok(obj) = serde_json::from_str::<serde_json::Value>(&self.command.params[0]) {
-                                            let mut writer = Vec::new();
-                                            let formatter =
-                                                serde_json::ser::PrettyFormatter::with_indent(b"  ");
-                                            let mut ser = serde_json::Serializer::with_formatter(
-                                                &mut writer,
-                                                formatter,
-                                            );
-                                            if obj.serialize(&mut ser).is_ok() {
-                                                if let Ok(str) = String::from_utf8(writer) {
-                                                    egui_extras::syntax_highlighting::code_view_ui(
-                                                        ui,
-                                                        &egui_extras::syntax_highlighting::CodeTheme::from_style(
-                                                            ui.style(),
-                                                        ),
-                                                        &str,
-                                                        "json",
-                                                    );
-                                                }
+                        .show_unindented(ui, |ui| match &*self.command.method {
+                            "sign_event" => {
+                                if !self.command.params.is_empty() {
+                                    if let Ok(obj) = serde_json::from_str::<serde_json::Value>(
+                                        &self.command.params[0],
+                                    ) {
+                                        let mut writer = Vec::new();
+                                        let formatter =
+                                            serde_json::ser::PrettyFormatter::with_indent(b"  ");
+                                        let mut ser = serde_json::Serializer::with_formatter(
+                                            &mut writer,
+                                            formatter,
+                                        );
+                                        if obj.serialize(&mut ser).is_ok() {
+                                            if let Ok(str) = String::from_utf8(writer) {
+                                                crate::ui::widgets::json_view(ui, theme, &str);
                                             }
-                                        } else {
-                                            ui.label(&self.command.params[0]);
                                         }
+                                    } else {
+                                        ui.label(&self.command.params[0]);
                                     }
-                                },
-                                _ => {
-                                    for param in &self.command.params {
-                                        ui.label(param);
-                                    }
-                                },
+                                }
+                            }
+                            _ => {
+                                for param in &self.command.params {
+                                    ui.label(param);
+                                }
                             }
                         });
                 });
