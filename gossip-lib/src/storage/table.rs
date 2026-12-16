@@ -1,8 +1,9 @@
 use super::types::{ByteRep, Record};
+use super::{RawDatabase, RoTxn};
 use crate::error::{Error, ErrorKind};
 use crate::globals::GLOBALS;
 use heed::types::Bytes;
-use heed::{Database, RoTxn, RwTxn};
+use heed::RwTxn;
 
 pub trait Table {
     type Item: Record;
@@ -10,7 +11,7 @@ pub trait Table {
     fn lmdb_name() -> &'static str;
 
     /// Get the heed database
-    fn db() -> Result<Database<Bytes, Bytes>, Error>;
+    fn db() -> Result<RawDatabase, Error>;
 
     /// Number of records
     #[allow(dead_code)]
@@ -371,35 +372,15 @@ impl Table for TestOnlyTable {
         "test_only"
     }
 
-    fn db() -> Result<Database<Bytes, Bytes>, Error> {
-        use std::sync::{Mutex, OnceLock};
+    fn db() -> Result<RawDatabase, Error> {
+        use heed::DatabaseFlags;
+        use std::sync::OnceLock;
 
-        static LOCK: Mutex<()> = Mutex::new(());
-        static DB: OnceLock<Database<Bytes, Bytes>> = OnceLock::new();
+        static DB: OnceLock<RawDatabase> = OnceLock::new();
 
-        if let Some(db) = DB.get() {
-            return Ok(*db);
-        }
-
-        // Lock. This drops when anything returns.
-        let _lock = LOCK.lock();
-
-        // In case of a race, it is already open.
-        if let Some(db) = DB.get() {
-            return Ok(*db);
-        }
-
-        let mut txn = GLOBALS.db().env.write_txn()?;
-        let db = GLOBALS
+        GLOBALS
             .db()
-            .env
-            .database_options()
-            .types::<Bytes, Bytes>()
-            .name(Self::lmdb_name())
-            .create(&mut txn)?;
-        txn.commit()?;
-
-        Ok(*DB.get_or_init(|| db))
+            .table(&DB, Some(Self::lmdb_name()), DatabaseFlags::empty())
     }
 }
 
@@ -417,24 +398,18 @@ mod tests {
         let key = "first".to_string();
 
         // No other test or startup code opens this table.
-        let txn = storage.env.read_txn().unwrap();
         assert!(storage
-            .env
-            .open_database::<Bytes, Bytes>(&txn, Some(TestOnlyTable::lmdb_name()))
+            .existing_table(TestOnlyTable::lmdb_name())
             .unwrap()
             .is_none());
-        drop(txn);
 
         assert!(TestOnlyTable::read_record(key.clone(), None)
             .unwrap()
             .is_none());
-        let txn = storage.env.read_txn().unwrap();
         assert!(storage
-            .env
-            .open_database::<Bytes, Bytes>(&txn, Some(TestOnlyTable::lmdb_name()))
+            .existing_table(TestOnlyTable::lmdb_name())
             .unwrap()
             .is_some());
-        txn.commit().unwrap();
 
         TestOnlyTable::create_record_if_missing(key.clone(), None).unwrap();
         assert_eq!(

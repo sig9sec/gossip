@@ -1,12 +1,12 @@
 use super::types::{ByteRep, HandlerKey};
 use crate::error::Error;
 use crate::storage::{RawDatabase, Storage};
-use heed::types::Bytes;
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use indexmap::IndexSet;
 use nostr_types::{EventKind, Filter, ParsedTag, PublicKey};
 use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // (EventKind, HandlerKey) -> u8(flags)
 
@@ -26,37 +26,15 @@ fn configured_handlers_bytes_to_key(bytes: &[u8]) -> Result<(EventKind, HandlerK
     Ok((key, hk))
 }
 
-static CONFIGURED_HANDLERS_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut CONFIGURED_HANDLERS_DB: Option<RawDatabase> = None;
+static CONFIGURED_HANDLERS_DB: OnceLock<RawDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_configured_handlers(&self) -> Result<RawDatabase, Error> {
-        unsafe {
-            if let Some(db) = CONFIGURED_HANDLERS_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = CONFIGURED_HANDLERS_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = CONFIGURED_HANDLERS_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Bytes>()
-                    .name("configured_handlers_redux") // redux because was used on unstable
-                    .create(&mut txn)?;
-                txn.commit()?;
-                CONFIGURED_HANDLERS_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(
+            &CONFIGURED_HANDLERS_DB,
+            Some("configured_handlers_redux"),
+            DatabaseFlags::empty(),
+        )
     }
 
     /// Write a configured handler

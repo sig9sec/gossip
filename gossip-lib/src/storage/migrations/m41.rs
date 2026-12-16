@@ -1,7 +1,8 @@
+use super::super::RoTxn;
 use crate::error::Error;
 use crate::storage::types::Person4;
 use crate::storage::{AkciKey, Person3Table, Person4Table, Storage, Table};
-use heed::{RoTxn, RwTxn};
+use heed::RwTxn;
 use nostr_types::{EventKind, Id, PublicKey, Unixtime};
 use std::ops::Bound;
 use std::sync::OnceLock;

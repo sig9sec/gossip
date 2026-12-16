@@ -2,49 +2,26 @@ use super::types::PersonList1;
 use crate::error::Error;
 use crate::misc::Private;
 use crate::storage::{RawDatabase, Storage};
-use heed::types::Bytes;
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use nostr_types::PublicKey;
 use speedy::{Readable, Writable};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // Pubkey -> HashMap<PersonList1, Private> // Private reads and writes as a bool
 //   key: pubkey.as_bytes()
 
-static PERSON_LISTS2_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut PERSON_LISTS2_DB: Option<RawDatabase> = None;
+static PERSON_LISTS2_DB: OnceLock<RawDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_person_lists2(&self) -> Result<RawDatabase, Error> {
-        unsafe {
-            if let Some(db) = PERSON_LISTS2_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = PERSON_LISTS2_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = PERSON_LISTS2_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Bytes>()
-                    // no .flags needed
-                    .name("person_lists_2")
-                    .create(&mut txn)?;
-                txn.commit()?;
-                PERSON_LISTS2_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(
+            &PERSON_LISTS2_DB,
+            Some("person_lists_2"),
+            DatabaseFlags::empty(),
+        )
     }
 
     pub(crate) fn read_person_lists2(

@@ -963,20 +963,26 @@ pub async fn import_lmdb_events(cmd: Command, mut args: env::Args) -> Result<(),
     };
 
     let storage2 = gossip_lib::Storage::new(lmdb_str, false)?;
-    let txn2 = storage2.get_read_txn()?;
-    let iter = storage2.event_iterator_rawinit(&txn2)?;
 
     let mut count = 0;
+    let mut after: Option<Vec<u8>> = None;
     let mut stdout = std::io::stdout();
-    for result in iter {
-        let (_key, bytes) = result?;
-        let event = Event::read_from_buffer(bytes)?;
-        gossip_lib::process::process_new_event(&event, None, None, false, false).await?;
-        count += 1;
-        if count % 1000 == 0 {
-            print!(".");
-            let _ = stdout.flush();
+    loop {
+        // One batch per read transaction: nothing is kept open across the awaits below.
+        let records = storage2.event_records_rawinit(after.as_deref(), 1000)?;
+        if records.is_empty() {
+            break;
         }
+        for (_key, bytes) in &records {
+            let event = Event::read_from_buffer(bytes)?;
+            gossip_lib::process::process_new_event(&event, None, None, false, false).await?;
+            count += 1;
+            if count % 1000 == 0 {
+                print!(".");
+                let _ = stdout.flush();
+            }
+        }
+        after = Some(records.last().unwrap().0.clone());
     }
 
     Ok(())

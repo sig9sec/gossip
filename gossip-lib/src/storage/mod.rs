@@ -140,7 +140,9 @@ use crate::relationship::{RelationshipByAddr, RelationshipById};
 use crate::relay::Relay;
 use dashmap::DashMap;
 use heed::types::{Bytes, Unit};
-use heed::{Database, Env, EnvFlags, EnvOpenOptions, RoTxn, RwTxn};
+use heed::{
+    CommitOrAbort, Database, DatabaseFlags, Env, EnvFlags, EnvOpenOptions, RwTxn, WithoutTls,
+};
 use nostr_types::{
     Event, EventKind, EventReference, Filter, Id, Identity, MilliSatoshi, NAddr, PublicKey,
     RelayList, RelayListUsage, RelayUrl, Unixtime,
@@ -151,37 +153,74 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::ops::Bound;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use self::event_kci_index::INDEXED_KINDS;
 use self::event_tci_index::INDEXED_TAGS;
 
-type RawDatabase = Database<Bytes, Bytes>;
-type EmptyDatabase = Database<Bytes, Unit>;
+/// A table with byte keys and byte values.
+pub(crate) type RawDatabase = Database<'static, Bytes, Bytes>;
+/// A raw table record: its key and its value.
+type RawRecord = (Vec<u8>, Vec<u8>);
+type EmptyDatabase = Database<'static, Bytes, Unit>;
+
+/// A read transaction.
+///
+/// The environment is opened without thread-local storage for read transactions, so a
+/// read transaction can also be dropped on another thread than the one it was started on.
+pub(crate) type RoTxn<'a> = heed::RoTxn<'a, WithoutTls>;
 
 /// The LMDB storage engine.
 ///
 /// All calls are synchronous but fast so callers can just wait on them.
 #[derive(Debug)]
 pub struct Storage {
-    env: Env,
+    env: Env<WithoutTls>,
     volatile_events: DashMap<Id, Event>,
     volatile_seen_on: DashMap<Id, IndexMap<RelayUrl, Unixtime>>,
 }
 
+/// Read at most `limit` records of `db` in key order, starting after the key `after`
+/// (at the first record when `after` is `None`). The read transaction is closed again
+/// before returning, so the caller holds no iterator.
+fn records_after(
+    env: &Env<WithoutTls>,
+    db: &RawDatabase,
+    after: Option<&[u8]>,
+    limit: usize,
+) -> Result<Vec<RawRecord>, Error> {
+    let rtxn = env.read_txn()?;
+    let owned = |record: heed::Result<(&[u8], &[u8])>| {
+        record.map(|(key, value)| (key.to_vec(), value.to_vec()))
+    };
+    let records = match after {
+        Some(key) => db
+            .range(&rtxn, &(Bound::Excluded(key), Bound::Unbounded))?
+            .take(limit)
+            .map(owned)
+            .collect::<heed::Result<_>>()?,
+        None => db
+            .iter(&rtxn)?
+            .take(limit)
+            .map(owned)
+            .collect::<heed::Result<_>>()?,
+    };
+    Ok(records)
+}
+
 impl Storage {
-    fn new_env<P: AsRef<Path> + std::fmt::Debug>(dir: P, rapid: bool) -> Result<Env, Error> {
-        let mut builder = EnvOpenOptions::new();
+    fn new_env<P: AsRef<Path> + std::fmt::Debug>(
+        dir: P,
+        rapid: bool,
+    ) -> Result<Env<WithoutTls>, Error> {
+        let mut builder = EnvOpenOptions::new().read_txn_without_tls();
 
         let flags = if rapid {
             tracing::warn!("Storage using rapid config - data corruption is possible on crash");
-            EnvFlags::NO_TLS
-                | EnvFlags::NO_META_SYNC
-                | EnvFlags::WRITE_MAP
-                | EnvFlags::NO_SYNC
-                | EnvFlags::MAP_ASYNC
+            EnvFlags::NO_META_SYNC | EnvFlags::WRITE_MAP | EnvFlags::NO_SYNC | EnvFlags::MAP_ASYNC
         } else {
-            EnvFlags::NO_TLS | EnvFlags::NO_META_SYNC
+            EnvFlags::NO_META_SYNC
         };
 
         unsafe {
@@ -281,7 +320,7 @@ impl Storage {
             // Copy to backup file, compacting
             tracing::info!("Compacting LMDB...");
             if env
-                .copy_to_file(&backup, heed::CompactionOption::Enabled)
+                .copy_to_path(&backup, heed::CompactionOption::Enabled)
                 .is_err()
             {
                 // Erase the attempt
@@ -386,6 +425,59 @@ impl Storage {
     /// Bundling multiple writes together is more efficient.
     pub fn get_write_txn(&self) -> Result<RwTxn<'_>, Error> {
         Ok(self.env.write_txn()?)
+    }
+
+    /// Return the handle of a table, creating the table on first use.
+    ///
+    /// Opening a table takes a write transaction. LMDB allows only one writer at a time,
+    /// so this must not be called while the calling thread holds a write transaction:
+    /// the call would wait for that transaction to end, and never return.
+    fn table<KC: 'static, DC: 'static>(
+        &self,
+        handle: &'static OnceLock<Database<'static, KC, DC>>,
+        name: Option<&str>,
+        flags: DatabaseFlags,
+    ) -> Result<Database<'static, KC, DC>, Error> {
+        if let Some(db) = handle.get() {
+            return Ok(*db);
+        }
+
+        // Opening tables is serialized by the environment, so if two threads arrive here
+        // at once, the second one gets the same table and its handle is discarded.
+        let wtxn = self.env.write_txn()?;
+        let db = self
+            .env
+            .create_databases_and_commit(wtxn, |opener, wtxn| {
+                let mut options = opener.database_options().types::<KC, DC>();
+                if let Some(name) = name {
+                    options.name(name);
+                }
+                options.flags(flags);
+                options.create(wtxn).map(CommitOrAbort::<_, ()>::Commit)
+            })?
+            .unwrap_commit();
+        Ok(*handle.get_or_init(|| db))
+    }
+
+    /// Return the handle of a table that already exists, or `None` if there is no table
+    /// of that name. The table is not created.
+    fn existing_table(&self, name: &str) -> Result<Option<RawDatabase>, Error> {
+        let rtxn = self.env.read_txn()?;
+        let table = self.env.open_databases_and_commit(rtxn, |opener, rtxn| {
+            let table = opener
+                .database_options()
+                .types::<Bytes, Bytes>()
+                .name(name)
+                .open(rtxn)?;
+            Ok::<_, heed::Error>(table.map_or_else(
+                || CommitOrAbort::<_, ()>::Abort(()),
+                CommitOrAbort::<_, ()>::Commit,
+            ))
+        })?;
+        Ok(match table {
+            CommitOrAbort::Commit(table) => Some(table),
+            CommitOrAbort::Abort(()) => None,
+        })
     }
 
     /// Get a read transaction.
@@ -2741,11 +2833,21 @@ impl Storage {
         // Erase the index first
         self.db_event_tci_index()?.clear(txn)?;
 
-        let loop_txn = self.env.read_txn()?;
-        for result in self.db_events()?.iter(&loop_txn)? {
-            let (_key, val) = result?;
-            let event = Event::read_from_buffer(val)?;
-            self.write_event_tci_index(&event, Some(txn)).await?;
+        // The events are read in batches, in read transactions of their own, so that
+        // no iterator is alive across an await.
+        let events = self.db_events()?;
+        let mut after: Option<Vec<u8>> = None;
+        loop {
+            let records = records_after(&self.env, &events, after.as_deref(), 1000);
+            let records = records?;
+            if records.is_empty() {
+                break;
+            }
+            for (_key, value) in &records {
+                let event = Event::read_from_buffer(value)?;
+                self.write_event_tci_index(&event, Some(txn)).await?;
+            }
+            after = Some(records.last().unwrap().0.clone());
         }
         self.set_flag_rebuild_tag_index_needed(false, Some(txn))?;
 
@@ -3021,24 +3123,24 @@ impl Storage {
         Ok(())
     }
 
-    /// This function is for gossip-bin command "import_lmdb_events" which has to use a
-    /// database from a separate LMDB environment. Our db_events() enforces a singleton
-    /// that will always only look a the first environment opened.
-    pub fn event_iterator_rawinit<'a>(
-        &'a self,
-        ro_txn: &'a RoTxn<'_>,
-    ) -> Result<heed::RoIter<'a, heed::types::Bytes, heed::types::Bytes>, Error> {
-        // Open the events database, low-level
+    /// Read raw event records from the events table of this storage, at most `limit`
+    /// per call, in key order. With `after`, only records that sort after that key are
+    /// returned, so successive calls can walk through the whole table.
+    ///
+    /// This is for the "import_lmdb_events" command, which reads a separate LMDB
+    /// environment. It must not use the table handles of the storage, because those
+    /// belong to the environment that was opened first.
+    ///
+    /// Each call takes its own read transaction, so no iterator is kept across the
+    /// caller's awaits.
+    pub fn event_records_rawinit(
+        &self,
+        after: Option<&[u8]>,
+        limit: usize,
+    ) -> Result<Vec<RawRecord>, Error> {
         let db = self
-            .env
-            .database_options()
-            .types::<Bytes, Bytes>()
-            .name("events3")
-            .open(ro_txn)?
+            .existing_table("events3")?
             .ok_or::<Error>(ErrorKind::General("Events database not found!".to_string()).into())?;
-
-        let iter = db.iter(ro_txn)?;
-
-        Ok(iter)
+        records_after(&self.env, &db, after, limit)
     }
 }
