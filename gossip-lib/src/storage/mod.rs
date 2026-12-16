@@ -2648,14 +2648,18 @@ impl Storage {
         // Map from channel to latest-message-time and unread-count
         let mut map: HashMap<DmChannel, DmChannelData> = HashMap::new();
 
-        for event in &events {
-            let unread: usize = if event.pubkey == my_pubkey {
-                // Do not count self-authored events as unread, irrespective of whether they are viewed
+        let unread = |author: PublicKey, id: Id| -> Result<usize, Error> {
+            Ok(if author == my_pubkey {
+                // Do not count self-authored messages as unread, irrespective of whether they are viewed
                 0
             } else {
-                1 - crate::seen::is_viewed_in(self, event.id)? as usize
-            };
+                1 - crate::seen::is_viewed_in(self, id)? as usize
+            })
+        };
+
+        for event in &events {
             if event.kind == EventKind::EncryptedDirectMessage {
+                let unread = unread(event.pubkey, event.id)?;
                 let time = event.created_at;
                 let dmchannel = match DmChannel::from_event(event, Some(my_pubkey)).await {
                     Some(dmc) => dmc,
@@ -2688,6 +2692,9 @@ impl Storage {
             } else if event.kind == EventKind::GiftWrap {
                 if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(event).await {
                     let rumor_event = rumor.into_event_with_bad_signature();
+                    // A gift wrap is signed with a random key. Who wrote the message is
+                    // only known from the rumor inside it.
+                    let unread = unread(rumor_event.pubkey, event.id)?;
                     let time = rumor_event.created_at;
                     let dmchannel = match DmChannel::from_event(&rumor_event, Some(my_pubkey)).await
                     {

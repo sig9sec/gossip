@@ -129,3 +129,60 @@ pub struct DmChannelData {
     pub message_count: usize,
     pub unread_message_count: usize,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::test_storage;
+    use nostr_types::{Identity, PreEvent, PrivateKey, Tag};
+
+    /// A private message from `sender` to `partner`.
+    fn message(sender: PublicKey, partner: PublicKey, created: i64) -> PreEvent {
+        PreEvent {
+            pubkey: sender,
+            created_at: Unixtime(created),
+            kind: EventKind::DmChat,
+            tags: vec![Tag::new(&["p", partner.as_hex_string().as_str()])],
+            content: "a private message".to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn own_private_messages_are_not_counted_as_unread() {
+        let storage = test_storage();
+        let me = PrivateKey::generate();
+        let my_pubkey = me.public_key();
+        GLOBALS.identity.set_private_key(me, "").unwrap();
+        let other = Identity::from_private_key(PrivateKey::generate(), "", 1).unwrap();
+        let other_pubkey = other.public_key().unwrap();
+
+        // what the other side sends us, and the copy we keep of our own answer
+        let incoming = other
+            .giftwrap(message(other_pubkey, my_pubkey, 2000), my_pubkey)
+            .await
+            .unwrap();
+        let own = GLOBALS
+            .identity
+            .giftwrap(message(my_pubkey, other_pubkey, 2001), my_pubkey)
+            .await
+            .unwrap();
+        for wrap in [&incoming, &own] {
+            storage.write_event(wrap, None).await.unwrap();
+        }
+        storage.index_unindexed_giftwraps().await.unwrap();
+
+        let channels: Vec<_> = storage
+            .dm_channels()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|data| data.dm_channel.keys() == [other_pubkey])
+            .collect();
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0].message_count, 2);
+        assert_eq!(
+            channels[0].unread_message_count, 1,
+            "our own message must not count as unread"
+        );
+    }
+}
