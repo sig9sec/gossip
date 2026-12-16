@@ -1780,16 +1780,9 @@ impl GossipUi {
                         if let Some(texture_handle) = self.blurs.get(&url) {
                             return MediaLoadingResult::Ready(texture_handle.clone());
                         } else {
-                            if let Ok(rgba_image) =
-                                blurhash::decode_image(bh, w as u32, h as u32, 1.0)
-                            {
-                                let current_size =
-                                    [rgba_image.width() as usize, rgba_image.height() as usize];
-                                let pixels = rgba_image.as_flat_samples();
-                                let color_image = ColorImage::from_rgba_unmultiplied(
-                                    current_size,
-                                    pixels.as_slice(),
-                                );
+                            if let Ok(pixels) = blurhash::decode(bh, w as u32, h as u32, 1.0) {
+                                let color_image =
+                                    ColorImage::from_rgba_unmultiplied([w, h], &pixels);
                                 let texture_handle = ctx.load_texture(
                                     url.as_str().to_owned(),
                                     color_image,
