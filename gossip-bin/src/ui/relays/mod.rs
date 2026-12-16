@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use super::{
-    widgets::{self, MoreMenuButton, MoreMenuItem, MoreMenuSwitch},
+    widgets::{self, MoreMenuButton, MoreMenuItem, MoreMenuSubMenu, MoreMenuSwitch},
     GossipUi, Page,
 };
 use eframe::egui;
@@ -73,7 +73,7 @@ impl RelayUi {
     }
 }
 
-#[derive(PartialEq, Default)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub(super) enum RelaySorting {
     #[default]
     Default,
@@ -88,6 +88,19 @@ pub(super) enum RelaySorting {
 }
 
 impl RelaySorting {
+    /// Every way to sort the relay lists, in the order the menu offers them.
+    pub const ALL: [RelaySorting; 9] = [
+        RelaySorting::Default,
+        RelaySorting::Score,
+        RelaySorting::Rank,
+        RelaySorting::Name,
+        RelaySorting::HighestFollowing,
+        RelaySorting::HighestSuccessRate,
+        RelaySorting::LowestSuccessRate,
+        RelaySorting::WriteRelays,
+        RelaySorting::AdvertiseRelays,
+    ];
+
     pub fn get_name(&self) -> &str {
         match self {
             RelaySorting::Default => "Default",
@@ -103,7 +116,7 @@ impl RelaySorting {
     }
 }
 
-#[derive(PartialEq, Default)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub(super) enum RelayFilter {
     #[default]
     All,
@@ -124,6 +137,25 @@ pub(super) enum RelayFilter {
 }
 
 impl RelayFilter {
+    /// Every way to filter the relay lists, in the order the menu offers them.
+    pub const ALL: [RelayFilter; 15] = [
+        RelayFilter::All,
+        RelayFilter::Configured,
+        RelayFilter::Write,
+        RelayFilter::Read,
+        RelayFilter::Private,
+        RelayFilter::Discover,
+        RelayFilter::SpamSafe,
+        RelayFilter::DM,
+        RelayFilter::Search,
+        RelayFilter::Global,
+        RelayFilter::Hidden,
+        RelayFilter::AlwaysAllowConnect,
+        RelayFilter::NeverAllowConnect,
+        RelayFilter::AlwaysAllowAuthenticate,
+        RelayFilter::NeverAllowAuthenticate,
+    ];
+
     pub fn get_name(&self) -> &str {
         match self {
             RelayFilter::All => "All",
@@ -449,6 +481,36 @@ pub(super) fn configure_list_btn(app: &mut GossipUi, ui: &mut Ui) {
 
         let mut items: Vec<MoreMenuItem> = Vec::new();
 
+        // Sorting and filtering live in this menu, so that the header keeps room for the
+        // title. Each submenu is named after the current choice.
+        items.push(MoreMenuItem::SubMenu(MoreMenuSubMenu::new(
+            format!("Sort by {}", app.relays.sort.get_name()),
+            RelaySorting::ALL
+                .into_iter()
+                .map(|sorting| {
+                    MoreMenuItem::Button(Box::new(MoreMenuButton::new(
+                        sorting.get_name(),
+                        Box::new(move |_ui, app| app.relays.sort = sorting),
+                    )))
+                })
+                .collect(),
+            &menu,
+        )));
+
+        items.push(MoreMenuItem::SubMenu(MoreMenuSubMenu::new(
+            format!("Show {}", app.relays.filter.get_name()),
+            RelayFilter::ALL
+                .into_iter()
+                .map(|filter| {
+                    MoreMenuItem::Button(Box::new(MoreMenuButton::new(
+                        filter.get_name(),
+                        Box::new(move |_ui, app| app.relays.filter = filter),
+                    )))
+                })
+                .collect(),
+            &menu,
+        )));
+
         items.push(MoreMenuItem::Switch(MoreMenuSwitch::new(
             "Show details",
             app.relays.show_details,
@@ -493,149 +555,6 @@ pub(super) fn configure_list_btn(app: &mut GossipUi, ui: &mut Ui) {
 
         menu.show_entries(ui, app, response, items);
     });
-}
-
-///
-/// Draw relay sort comboBox
-///
-pub(super) fn relay_sort_combo(app: &mut GossipUi, ui: &mut Ui) {
-    let sort_combo = egui::ComboBox::from_id_salt(Id::from("RelaySortCombo"));
-    sort_combo
-        .width(130.0)
-        .selected_text("Sort by ".to_string() + app.relays.sort.get_name())
-        .show_ui(ui, |ui| {
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::Default,
-                RelaySorting::Default.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::Score,
-                RelaySorting::Score.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::Rank,
-                RelaySorting::Rank.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::Name,
-                RelaySorting::Name.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::HighestFollowing,
-                RelaySorting::HighestFollowing.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::HighestSuccessRate,
-                RelaySorting::HighestSuccessRate.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::LowestSuccessRate,
-                RelaySorting::LowestSuccessRate.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::WriteRelays,
-                RelaySorting::WriteRelays.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.sort,
-                RelaySorting::AdvertiseRelays,
-                RelaySorting::AdvertiseRelays.get_name(),
-            );
-        });
-}
-
-///
-/// Draw relay filter comboBox
-///
-pub(super) fn relay_filter_combo(app: &mut GossipUi, ui: &mut Ui) {
-    let filter_combo = egui::ComboBox::from_id_salt(Id::from("RelayFilterCombo"));
-    filter_combo
-        .selected_text(app.relays.filter.get_name())
-        .show_ui(ui, |ui| {
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::All,
-                RelayFilter::All.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Configured,
-                RelayFilter::Configured.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Write,
-                RelayFilter::Write.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Read,
-                RelayFilter::Read.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Private,
-                RelayFilter::Private.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Discover,
-                RelayFilter::Discover.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::SpamSafe,
-                RelayFilter::SpamSafe.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::DM,
-                RelayFilter::DM.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Search,
-                RelayFilter::Search.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Global,
-                RelayFilter::Global.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::Hidden,
-                RelayFilter::Hidden.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::AlwaysAllowConnect,
-                RelayFilter::AlwaysAllowConnect.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::NeverAllowConnect,
-                RelayFilter::NeverAllowConnect.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::AlwaysAllowAuthenticate,
-                RelayFilter::AlwaysAllowAuthenticate.get_name(),
-            );
-            ui.selectable_value(
-                &mut app.relays.filter,
-                RelayFilter::NeverAllowAuthenticate,
-                RelayFilter::NeverAllowAuthenticate.get_name(),
-            );
-        });
 }
 
 ///
