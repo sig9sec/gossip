@@ -69,6 +69,11 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, _frame: &mut eframe::Fra
                             ui.set_min_height(AVATAR_SIZE_F32);
                             ui.set_max_height(AVATAR_SIZE_F32);
                             ui.horizontal(|ui| {
+                                // The row is as tall as an avatar even when it shows none, as
+                                // for a conversation with oneself. Without anything of that
+                                // height in it, the row leaves no room for the two lines of
+                                // text beside the avatar, and they collapse into one.
+                                ui.set_min_height(AVATAR_SIZE_F32);
 
                                 // avatar(s)
                                 if let Some(local) = GLOBALS.identity.public_key() {
