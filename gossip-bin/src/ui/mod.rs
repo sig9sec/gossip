@@ -1063,9 +1063,16 @@ impl GossipUi {
                     } else {
                         ui.add_space(10.0);
                     }
-                    self.render_status_queue_area(ui);
-                    ui.add_space(10.0);
-                    self.add_offline_switch(ui);
+                    // The offline switch sits at the right end of the bar. Laying it out
+                    // from there first leaves the status messages only the space to its
+                    // left, so that a long message cannot run underneath it.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        self.add_offline_switch(ui);
+                        ui.add_space(10.0);
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            self.render_status_queue_area(ui);
+                        });
+                    });
                 });
             });
     }
@@ -2210,25 +2217,29 @@ impl GossipUi {
 
     fn render_status_queue_area(&self, ui: &mut Ui) {
         let messages = GLOBALS.status_queue.read().read_all();
-        if ui
-            .add(Label::new(RichText::new(&messages[0])).sense(Sense::click()))
-            .clicked()
-        {
+        if status_message(ui, &messages[0], RichText::new(&messages[0])) {
             GLOBALS.status_queue.write().dismiss(0);
         }
-        if ui
-            .add(Label::new(RichText::new(&messages[1]).small()).sense(Sense::click()))
-            .clicked()
-        {
+        if status_message(ui, &messages[1], RichText::new(&messages[1]).small()) {
             GLOBALS.status_queue.write().dismiss(1);
         }
-        if ui
-            .add(Label::new(RichText::new(&messages[2]).weak().small()).sense(Sense::click()))
-            .clicked()
-        {
+        if status_message(ui, &messages[2], RichText::new(&messages[2]).weak().small()) {
             GLOBALS.status_queue.write().dismiss(2);
         }
     }
+}
+
+/// One status message in the bar at the bottom. A message that does not fit the
+/// remaining width is cut with an ellipsis; hovering it shows the whole text.
+/// Returns whether it was clicked.
+fn status_message(ui: &mut Ui, text: &str, rich: RichText) -> bool {
+    if ui.available_width() < 24.0 {
+        // Nothing fits here but an ellipsis
+        return false;
+    }
+    ui.add(Label::new(rich).truncate().sense(Sense::click()))
+        .on_hover_text(text)
+        .clicked()
 }
 
 impl eframe::App for GossipUi {
