@@ -2714,7 +2714,7 @@ fn force_login(app: &mut GossipUi, ctx: &Context) {
                             );
                             crate::ui::widgets::break_anywhere_hyperlink_to(ui, app,
                                 "issue on Github",
-                                "https://github.com/mikedilger/gossip/issues"
+                                "https://github.com/sig9sec/gossip/issues"
                             );
                             ui.label(
                                 RichText::new("or join our").weak()
