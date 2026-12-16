@@ -919,8 +919,12 @@ impl GossipUi {
                 // to clearing passwords.
                 self.page = page;
             } else {
-                tracing::trace!("PUSHING HISTORY: {:?}", &self.page);
-                self.history.push(self.page.clone());
+                // The wizard is not kept in the history: 'Back' would have to show one of
+                // its pages again, and the main page dispatch cannot do that.
+                if !matches!(self.page, Page::Wizard(_)) {
+                    tracing::trace!("PUSHING HISTORY: {:?}", &self.page);
+                    self.history.push(self.page.clone());
+                }
                 self.set_page_inner(ctx, page);
             }
 
