@@ -1,7 +1,6 @@
 use crate::{Error, PrivateKey, Signature};
 use derive_more::{AsMut, AsRef, Deref, Display, From, FromStr, Into};
 pub use secp256k1::XOnlyPublicKey;
-use secp256k1::SECP256K1;
 use serde::de::{Deserializer, Visitor};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
@@ -97,11 +96,15 @@ impl PublicKey {
 
     /// Verify a signed message
     pub fn verify(&self, message: &[u8], signature: &Signature) -> Result<(), Error> {
-        use secp256k1::hashes::{sha256, Hash};
+        use sha2::Digest;
         let pk = XOnlyPublicKey::from_byte_array(self.0)?;
-        let hash = sha256::Hash::hash(message).to_byte_array();
+        let hash: [u8; 32] = sha2::Sha256::digest(message).into();
         let message = secp256k1::Message::from_digest(hash);
-        Ok(SECP256K1.verify_schnorr(&signature.0, message.as_ref().as_slice(), &pk)?)
+        Ok(secp256k1::schnorr::verify(
+            &signature.0,
+            message.as_ref().as_slice(),
+            &pk,
+        )?)
     }
 
     /// This provides a u32 hash input for HyperLogLog that is based on

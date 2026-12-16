@@ -88,7 +88,7 @@ impl PrivateKey {
         let mut secret_key;
         loop {
             secret_key = secp256k1::SecretKey::new(&mut secp256k1::rand::rng());
-            let (_, parity) = secret_key.x_only_public_key(secp256k1::SECP256K1);
+            let (_, parity) = secret_key.x_only_public_key();
             if parity == secp256k1::Parity::Even {
                 break;
             }
@@ -99,8 +99,8 @@ impl PrivateKey {
 
     /// Get the PublicKey matching this PrivateKey
     pub fn public_key(&self) -> PublicKey {
-        let (xopk, _parity) = self.0.x_only_public_key(secp256k1::SECP256K1);
-        PublicKey::from_bytes(&xopk.serialize(), false).unwrap()
+        let (xopk, _parity) = self.0.x_only_public_key();
+        PublicKey::from_bytes(&xopk.to_byte_array(), false).unwrap()
     }
 
     /// Get the security level of the private key
@@ -114,7 +114,7 @@ impl PrivateKey {
     /// with `KeySecurity::Weak` if you execute this.
     pub fn as_hex_string(&mut self) -> String {
         self.1 = KeySecurity::Weak;
-        hex::encode(self.0.secret_bytes())
+        hex::encode(self.0.to_secret_bytes())
     }
 
     /// Create from a hexadecimal string
@@ -124,7 +124,9 @@ impl PrivateKey {
     pub fn try_from_hex_string(v: &str) -> Result<PrivateKey, Error> {
         let vec: Vec<u8> = hex::decode(v)?;
         Ok(PrivateKey(
-            secp256k1::SecretKey::from_byte_array(vec.try_into().map_err(|_| Error::WrongLength)?)?,
+            secp256k1::SecretKey::from_secret_bytes(
+                vec.try_into().map_err(|_| Error::WrongLength)?,
+            )?,
             KeySecurity::Weak,
         ))
     }
@@ -135,7 +137,7 @@ impl PrivateKey {
     /// with `KeySecurity::Weak` if you execute this.
     pub fn as_bech32_string(&mut self) -> String {
         self.1 = KeySecurity::Weak;
-        bech32::encode::<bech32::Bech32>(*crate::HRP_NSEC, self.0.secret_bytes().as_slice())
+        bech32::encode::<bech32::Bech32>(*crate::HRP_NSEC, self.0.to_secret_bytes().as_slice())
             .unwrap()
     }
 
@@ -152,7 +154,7 @@ impl PrivateKey {
             ))
         } else {
             Ok(PrivateKey(
-                secp256k1::SecretKey::from_byte_array(
+                secp256k1::SecretKey::from_secret_bytes(
                     data.1.try_into().map_err(|_| Error::WrongLength)?,
                 )?,
                 KeySecurity::Weak,
@@ -233,15 +235,15 @@ impl Signer for PrivateKey {
 #[async_trait]
 impl SignerExt for PrivateKey {
     async fn sign_id(&self, id: Id) -> Result<Signature, Error> {
-        let keypair = secp256k1::Keypair::from_secret_key(secp256k1::SECP256K1, &self.0);
+        let keypair = secp256k1::Keypair::from_secret_key(&self.0);
         let message = secp256k1::Message::from_digest(id.0);
         Ok(Signature(keypair.sign_schnorr(message.as_ref().as_slice())))
     }
 
     async fn sign(&self, message: &[u8]) -> Result<Signature, Error> {
-        use secp256k1::hashes::{sha256, Hash};
-        let keypair = secp256k1::Keypair::from_secret_key(secp256k1::SECP256K1, &self.0);
-        let hash = sha256::Hash::hash(message).to_byte_array();
+        use sha2::Digest;
+        let keypair = secp256k1::Keypair::from_secret_key(&self.0);
+        let hash: [u8; 32] = sha2::Sha256::digest(message).into();
         let message = secp256k1::Message::from_digest(hash);
         Ok(Signature(keypair.sign_schnorr(message.as_ref().as_slice())))
     }
@@ -294,7 +296,7 @@ mod test {
 
         let decoded = PrivateKey::try_from_bech32_string(&encoded).unwrap();
 
-        assert_eq!(pk.0.secret_bytes(), decoded.0.secret_bytes());
+        assert_eq!(pk.0.to_secret_bytes(), decoded.0.to_secret_bytes());
         assert_eq!(decoded.1, KeySecurity::Weak);
     }
 }

@@ -275,7 +275,7 @@ pub enum Error {
 
     /// Unpad error
     #[error("Decryption error: {0}")]
-    Unpad(#[from] aes::cipher::block_padding::UnpadError),
+    Unpad(#[from] cipher::block_padding::Error),
 
     /// Unsupported Algorithm
     #[error("Unsupported algorithm")]

@@ -1,11 +1,11 @@
 use super::{base64flex, KeySecurity, PrivateKey};
 use crate::Error;
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use base64::Engine;
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305,
 };
+use cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
 use derive_more::Display;
 use hmac::Hmac;
 use pbkdf2::pbkdf2;
@@ -147,7 +147,7 @@ impl PrivateKey {
             };
 
             // The inner secret. We don't have to drop this because we are encrypting-in-place
-            let mut inner_secret: Vec<u8> = self.0.secret_bytes().to_vec();
+            let mut inner_secret: Vec<u8> = self.0.to_secret_bytes().to_vec();
 
             let payload = Payload {
                 msg: &inner_secret,
@@ -261,7 +261,7 @@ impl PrivateKey {
         };
 
         let signing_key =
-            secp256k1::SecretKey::from_byte_array(inner_secret.as_slice().try_into().unwrap())?;
+            secp256k1::SecretKey::from_secret_bytes(inner_secret.as_slice().try_into().unwrap())?;
         inner_secret.zeroize();
 
         Ok(PrivateKey(signing_key, key_security))
@@ -297,7 +297,7 @@ impl PrivateKey {
 
         // AES-256-CBC decrypt
         let mut plaintext = cbc::Decryptor::<aes::Aes256>::new(&key.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)?; // 44 bytes
+            .decrypt_padded_vec::<Pkcs7>(ciphertext)?; // 44 bytes
         if plaintext.len() != 44 {
             return Err(Error::InvalidEncryptedPrivateKey);
             //return Err(Error::AssertionFailed("Import encrypted plaintext len != 44".to_owned()));
@@ -311,7 +311,7 @@ impl PrivateKey {
         // Get the key security
         let ks = KeySecurity::try_from(plaintext[plaintext.len() - 1])?;
         let output = PrivateKey(
-            secp256k1::SecretKey::from_byte_array(
+            secp256k1::SecretKey::from_secret_bytes(
                 plaintext[..plaintext.len() - 12].try_into().unwrap(),
             )?,
             ks,
@@ -341,7 +341,7 @@ impl PrivateKey {
 
         // AES-256-CBC decrypt
         let mut pt = cbc::Decryptor::<aes::Aes256>::new(&key.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)?; // 48 bytes
+            .decrypt_padded_vec::<Pkcs7>(ciphertext)?; // 48 bytes
 
         // Verify the check value
         if pt[pt.len() - 12..pt.len() - 1] != V1_CHECK_VALUE {
@@ -351,7 +351,7 @@ impl PrivateKey {
         // Get the key security
         let ks = KeySecurity::try_from(pt[pt.len() - 1])?;
         let output = PrivateKey(
-            secp256k1::SecretKey::from_byte_array(pt[..pt.len() - 12].try_into().unwrap())?,
+            secp256k1::SecretKey::from_secret_bytes(pt[..pt.len() - 12].try_into().unwrap())?,
             ks,
         );
 
@@ -373,7 +373,7 @@ impl PrivateKey {
         // Normalize unicode (NFKC)
         let password = password.nfkc().collect::<String>();
 
-        let params = match scrypt::Params::new(log_n, 8, 1, 32) {
+        let params = match scrypt::Params::new(log_n, 8, 1) {
             // r=8, p=1
             Ok(p) => p,
             Err(_) => return Err(Error::Scrypt),

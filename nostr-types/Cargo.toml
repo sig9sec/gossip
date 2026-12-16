@@ -49,12 +49,13 @@ rustls-tls-native = [
 ]
 
 [dependencies]
-aes = "0.8"
+aes = "0.9"
 aho-corasick = "1.1"
 async-trait = "0.1"
 base64 = "0.23"
-bech32 = "0.11"
-cbc = { version = "0.1", features = [ "std" ] }
+bech32 = "0.12"
+cbc = { version = "0.2", features = [ "alloc", "block-padding" ] }
+cipher = "0.5"
 chacha20poly1305 = "0.11"
 chacha20 = "0.10"
 core-net = "0.1"
@@ -72,8 +73,8 @@ pbkdf2 = { version = "0.13", default-features = false, features = [ "hmac", "sha
 rand = { version = "0.10", features = [ "thread_rng" ] }
 regex = "1.10"
 reqwest = { version = "0.13", default-features=false, features = ["brotli", "deflate", "gzip", "json", "stream"], optional = true }
-scrypt = "0.11"
-secp256k1 = { version = "0.31", features = [ "hashes", "global-context", "rand", "std", "serde" ] }
+scrypt = "0.12"
+secp256k1 = { version = "0.33", features = [ "rand", "std", "serde" ] }
 serde = { version = "1.0", features = [ "derive", "rc" ] }
 serde_json = "1.0"
 sha2 = "0.11"

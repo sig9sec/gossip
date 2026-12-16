@@ -1,5 +1,5 @@
 use crate::*;
-use secp256k1::{SecretKey, XOnlyPublicKey, SECP256K1};
+use secp256k1::{SecretKey, XOnlyPublicKey};
 
 // We use the test vectors from Paul Miller's javascript so we don't accidently
 // mistype anything
@@ -31,7 +31,7 @@ fn test_valid_get_conversation_key() {
         let sec1 = {
             let sec1hex = vector.get("sec1").unwrap().as_str().unwrap();
             let sec1bytes = hex::decode(sec1hex).unwrap();
-            SecretKey::from_byte_array(sec1bytes.try_into().unwrap()).unwrap()
+            SecretKey::from_secret_bytes(sec1bytes.try_into().unwrap()).unwrap()
         };
         let pub2 = {
             let pub2hex = vector.get("pub2").unwrap().as_str().unwrap();
@@ -107,12 +107,12 @@ fn test_valid_encrypt_decrypt() {
         let sec1 = {
             let sec1hex = vector.get("sec1").unwrap().as_str().unwrap();
             let sec1bytes = hex::decode(sec1hex).unwrap();
-            SecretKey::from_byte_array(sec1bytes.try_into().unwrap()).unwrap()
+            SecretKey::from_secret_bytes(sec1bytes.try_into().unwrap()).unwrap()
         };
         let sec2 = {
             let sec2hex = vector.get("sec2").unwrap().as_str().unwrap();
             let sec2bytes = hex::decode(sec2hex).unwrap();
-            SecretKey::from_byte_array(sec2bytes.try_into().unwrap()).unwrap()
+            SecretKey::from_secret_bytes(sec2bytes.try_into().unwrap()).unwrap()
         };
         let conversation_key: [u8; 32] = {
             let ckeyhex = vector.get("conversation_key").unwrap().as_str().unwrap();
@@ -126,8 +126,7 @@ fn test_valid_encrypt_decrypt() {
         let ciphertext = vector.get("ciphertext").unwrap().as_str().unwrap();
 
         // Test conversation key
-        let computed_conversation_key =
-            get_conversation_key(sec1, sec2.x_only_public_key(SECP256K1).0);
+        let computed_conversation_key = get_conversation_key(sec1, sec2.x_only_public_key().0);
         assert_eq!(
             computed_conversation_key, conversation_key,
             "Conversation key failure on ValidSec #{}",
@@ -193,7 +192,7 @@ fn test_invalid_get_conversation_key() {
         let sec1result = {
             let sec1hex = vector.get("sec1").unwrap().as_str().unwrap();
             let sec1bytes = hex::decode(sec1hex).unwrap();
-            SecretKey::from_byte_array(sec1bytes.try_into().unwrap())
+            SecretKey::from_secret_bytes(sec1bytes.try_into().unwrap())
         };
         let pub2result = {
             let pub2hex = vector.get("pub2").unwrap().as_str().unwrap();
@@ -277,12 +276,12 @@ fn bench_encryption_inner() {
     const SEC2HEX: &str = "3072ab28ed7d5c2e4f5efbdcde5fb11455ab7f976225d1779a1751eb6400411a";
 
     let sec1bytes = hex::decode(SEC1HEX).unwrap();
-    let sec1 = SecretKey::from_byte_array(sec1bytes.try_into().unwrap()).unwrap();
+    let sec1 = SecretKey::from_secret_bytes(sec1bytes.try_into().unwrap()).unwrap();
 
     let sec2bytes = hex::decode(SEC2HEX).unwrap();
-    let sec2 = SecretKey::from_byte_array(sec2bytes.try_into().unwrap()).unwrap();
+    let sec2 = SecretKey::from_secret_bytes(sec2bytes.try_into().unwrap()).unwrap();
 
-    let (pub2, _) = sec2.x_only_public_key(SECP256K1);
+    let (pub2, _) = sec2.x_only_public_key();
 
     let shared = get_conversation_key(sec1, pub2);
 

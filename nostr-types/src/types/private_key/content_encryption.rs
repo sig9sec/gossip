@@ -1,7 +1,7 @@
 use super::{base64flex, PrivateKey};
 use crate::{Error, PublicKey};
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use base64::Engine;
+use cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use rand::{Rng, RngExt};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
@@ -173,7 +173,7 @@ impl PrivateKey {
         };
 
         let ciphertext = cbc::Encryptor::<aes::Aes256>::new(&shared_secret.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(plaintext);
+            .encrypt_padded_vec::<Pkcs7>(plaintext);
 
         shared_secret.zeroize();
 
@@ -202,7 +202,7 @@ impl PrivateKey {
 
         let mut shared_secret = self.shared_secret_nip04(other);
         let plaintext = cbc::Decryptor::<aes::Aes256>::new(&shared_secret.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(&ciphertext)?;
+            .decrypt_padded_vec::<Pkcs7>(&ciphertext)?;
 
         shared_secret.zeroize();
 

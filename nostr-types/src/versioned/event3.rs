@@ -77,7 +77,7 @@ pub struct PreEventV3 {
 impl PreEventV3 {
     /// Generate an ID from this PreEvent for use in an Event or a Rumor
     pub fn hash(&self) -> Result<Id, Error> {
-        use secp256k1::hashes::Hash;
+        use sha2::Digest;
 
         let serialized: String = serialize_inner_event!(
             &self.pubkey,
@@ -88,8 +88,7 @@ impl PreEventV3 {
         );
 
         // Hash
-        let hash = secp256k1::hashes::sha256::Hash::hash(serialized.as_bytes());
-        let id: [u8; 32] = hash.to_byte_array();
+        let id: [u8; 32] = sha2::Sha256::digest(serialized.as_bytes()).into();
         Ok(Id(id))
     }
 }
@@ -152,7 +151,7 @@ impl EventV3 {
     /// from the network. If you create an event using new() it should already be
     /// trustworthy.
     pub fn verify(&self, maxtime: Option<Unixtime>) -> Result<(), Error> {
-        use secp256k1::hashes::Hash;
+        use sha2::Digest;
 
         let serialized: String = serialize_inner_event!(
             &self.pubkey,
@@ -168,8 +167,7 @@ impl EventV3 {
         // Also verify the ID is the SHA256
         // (the above verify function also does it internally,
         //  so there is room for improvement here)
-        let hash = secp256k1::hashes::sha256::Hash::hash(serialized.as_bytes());
-        let id: [u8; 32] = hash.to_byte_array();
+        let id: [u8; 32] = sha2::Sha256::digest(serialized.as_bytes()).into();
 
         // Optional verify that the message was in the past
         if let Some(mt) = maxtime {
