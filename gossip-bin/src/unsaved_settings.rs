@@ -1,5 +1,5 @@
 use gossip_lib::{Error, RunState, Storage, GLOBALS};
-use paste::paste;
+use pastey::paste;
 
 macro_rules! load_setting {
     ($field:ident) => {

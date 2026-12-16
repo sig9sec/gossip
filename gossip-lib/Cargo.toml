@@ -73,7 +73,7 @@ mime = "0.3"
 mime_guess = "2"
 nostr-types = { workspace = true } #78
 parking_lot = { version = "0.13", features = [ "arc_lock", "send_guard" ] }
-paste = { workspace = true }
+pastey = { workspace = true }
 rand = "0.10"
 regex = "1.10"
 reqwest = { version = "0.13", default-features=false, features = ["brotli", "deflate", "gzip", "json", "stream", "socks"] }

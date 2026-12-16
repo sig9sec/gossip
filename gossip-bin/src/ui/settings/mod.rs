@@ -5,7 +5,7 @@ use egui::{Align, Context, Layout, Ui};
 
 macro_rules! reset_button {
     ($app:expr, $ui:expr, $setting:ident) => {
-        paste::paste! {
+        pastey::paste! {
             if $app.unsaved_settings.[<$setting>] != gossip_lib::Storage::[<get_default_setting_ $setting>]() {
                 if $ui.button("↶")
                     .on_hover_text("Reset")

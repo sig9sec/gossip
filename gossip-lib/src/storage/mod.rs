@@ -147,7 +147,7 @@ use nostr_types::{
     Event, EventKind, EventReference, Filter, Id, Identity, MilliSatoshi, NAddr, PublicKey,
     RelayList, RelayListUsage, RelayUrl, Unixtime,
 };
-use paste::paste;
+use pastey::paste;
 use speedy::{Readable, Writable};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

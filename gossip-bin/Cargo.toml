@@ -35,7 +35,7 @@ humansize = "2.1"
 image = { workspace = true }
 lazy_static = { workspace = true }
 nostr-types = { workspace = true }
-paste = { workspace = true }
+pastey = { workspace = true }
 qrcode = "0.15"
 resvg = "0.51"
 rpassword = "7.3"

@@ -19,7 +19,7 @@ macro_rules! btn_h_space {
 
 macro_rules! read_setting {
     ($field:ident) => {
-        paste::paste! {
+        pastey::paste! {
             gossip_lib::GLOBALS.db().[<read_setting_ $field>]()
         }
     };
@@ -27,7 +27,7 @@ macro_rules! read_setting {
 
 macro_rules! write_setting {
     ($field:ident, $val:expr) => {
-        paste::paste! {
+        pastey::paste! {
             let _ = gossip_lib::GLOBALS.db().[<write_setting_ $field>](&$val, None);
         }
     };
