@@ -353,7 +353,7 @@ pub async fn handle_command(mut args: env::Args) -> Result<bool, Error> {
         "print_relay" => print_relay(command, args)?,
         "print_relays" => print_relays(command)?,
         "print_seen_on" => print_seen_on(command, args)?,
-        "prune_cache" => prune_cache()?,
+        "prune_cache" => prune_cache().await?,
         "prune_old_events" => prune_old_events()?,
         "prune_unused_people" => prune_unused_people()?,
         "reaction_stats" => reaction_stats(command, args)?,
@@ -806,7 +806,8 @@ pub async fn delete_spam_by_content(cmd: Command, mut args: env::Args) -> Result
         }
     }));
 
-    GLOBALS.runtime.block_on(job)?;
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
 
     println!("Ok.");
     Ok(())
@@ -903,7 +904,7 @@ pub fn import_encrypted_private_key(cmd: Command, mut args: env::Args) -> Result
 
     let epk = EncryptedPrivateKey(input);
 
-    let mut password = rpassword::prompt_password("Password: ").unwrap();
+    let mut password = rpassword::prompt_password("Password: ")?;
 
     GLOBALS.identity.set_encrypted_private_key(epk, &password)?;
     password.zeroize();
@@ -931,7 +932,8 @@ pub async fn import_event(cmd: Command, mut args: env::Args) -> Result<(), Error
         }
     }));
 
-    GLOBALS.runtime.block_on(job)?;
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
 
     println!("Ok.");
     Ok(())
@@ -1030,7 +1032,7 @@ pub fn print_seen_on(cmd: Command, mut args: env::Args) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn prune_cache() -> Result<(), Error> {
+pub async fn prune_cache() -> Result<(), Error> {
     let age = Duration::new(
         GLOBALS.db().read_setting_cache_prune_period_days() * 60 * 60 * 24,
         0,
@@ -1043,7 +1045,8 @@ pub fn prune_cache() -> Result<(), Error> {
         }
     }));
 
-    GLOBALS.runtime.block_on(job)?;
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
 
     Ok(())
 }
@@ -1357,7 +1360,9 @@ pub async fn reprocess_recent(_cmd: Command) -> Result<(), Error> {
         println!("Done.");
     }));
 
-    Ok(GLOBALS.runtime.block_on(job)?)
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
+    Ok(())
 }
 
 pub fn reprocess_relay_lists() -> Result<(), Error> {
@@ -1474,7 +1479,7 @@ pub fn rename_person_list(cmd: Command, mut args: env::Args) -> Result<(), Error
 
 pub async fn login() -> Result<(), Error> {
     if !GLOBALS.identity.is_unlocked() {
-        let mut password = rpassword::prompt_password("Password: ").unwrap();
+        let mut password = rpassword::prompt_password("Password: ")?;
         if GLOBALS.identity.can_sign_if_unlocked() {
             GLOBALS.identity.unlock(&password).await?;
         } else {
