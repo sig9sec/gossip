@@ -206,6 +206,17 @@ impl<'a> MoreMenuSubMenu<'a> {
                 }
             };
 
+        // How tall the submenu can be without running off the window. It grows down from a
+        // top pivot and up from a bottom one.
+        let viewport = ui.ctx().screen_rect();
+        let room = match pivot {
+            Align2::LEFT_TOP | Align2::RIGHT_TOP => viewport.bottom() - fixed_pos.y,
+            Align2::LEFT_BOTTOM | Align2::RIGHT_BOTTOM => fixed_pos.y - viewport.top(),
+            _ => viewport.height(),
+        };
+        let available_height =
+            (room - INNER_MARGIN.top as f32 - INNER_MARGIN.bottom as f32).max(0.0);
+
         let mut frame = egui::Frame::menu(ui.style());
         let area = egui::Area::new(self.id)
             .movable(false)
@@ -213,7 +224,13 @@ impl<'a> MoreMenuSubMenu<'a> {
             .order(egui::Order::Foreground)
             .pivot(pivot)
             .fixed_pos(fixed_pos)
-            .constrain(true);
+            .constrain(true)
+            // An area is laid out within its size of the previous frame, and a scroll area
+            // fills whatever it is given. Starting from the room there is, instead of from
+            // a default size, keeps the submenu from sticking to that default size.
+            .default_height(
+                available_height + INNER_MARGIN.top as f32 + INNER_MARGIN.bottom as f32,
+            );
         if open {
             let menuresp = area.show(ui.ctx(), |ui| {
                 let bg_color = if app.theme.dark_mode {
@@ -233,26 +250,33 @@ impl<'a> MoreMenuSubMenu<'a> {
 
                 frame.show(ui, |ui| {
                     ui.set_max_width(min_width);
-                    ui.vertical_centered_justified(|ui| {
-                        // now show menu content
-                        for item in self.items {
-                            ui.scope(|ui| match item {
-                                MoreMenuItem::Button(entry) => {
-                                    if entry.show(app, ui).clicked() && open {
-                                        open = false;
-                                    }
+                    // A submenu taller than that room can be scrolled, so that all of its
+                    // entries stay reachable on a small window.
+                    egui::ScrollArea::vertical()
+                        .max_height(available_height)
+                        .show(ui, |ui| {
+                            ui.set_max_width(min_width);
+                            ui.vertical_centered_justified(|ui| {
+                                // now show menu content
+                                for item in self.items {
+                                    ui.scope(|ui| match item {
+                                        MoreMenuItem::Button(entry) => {
+                                            if entry.show(app, ui).clicked() && open {
+                                                open = false;
+                                            }
+                                        }
+                                        MoreMenuItem::SubMenu(menu) => {
+                                            if menu.show(app, ui).clicked() && open {
+                                                open = false;
+                                            }
+                                        }
+                                        MoreMenuItem::Switch(switch) => {
+                                            switch.show(app, ui);
+                                        }
+                                    });
                                 }
-                                MoreMenuItem::SubMenu(menu) => {
-                                    if menu.show(app, ui).clicked() && open {
-                                        open = false;
-                                    }
-                                }
-                                MoreMenuItem::Switch(switch) => {
-                                    switch.show(app, ui);
-                                }
-                            });
-                        }
-                    })
+                            })
+                        });
                 });
             });
 
