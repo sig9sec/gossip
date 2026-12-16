@@ -1,5 +1,4 @@
 mod avatar;
-use std::sync::Arc;
 
 pub(crate) use avatar::{paint_avatar, paint_avatar_only, AvatarSize};
 
@@ -17,10 +16,11 @@ pub(crate) mod list_entry;
 pub use copy_button::{CopyButton, COPY_SYMBOL_SIZE};
 
 mod nav_item;
-use eframe::egui::{vec2, FontId, Galley, Pos2, Rect};
+use eframe::egui::{vec2, FontId, Pos2, Rect};
 use egui_winit::egui::text::LayoutJob;
 use egui_winit::egui::{
-    self, Align, CornerRadius, FontSelection, Response, RichText, Sense, Ui, WidgetText,
+    self, Align, CornerRadius, FontSelection, Response, RichText, Sense, TextWrapMode, Ui,
+    WidgetText,
 };
 pub use nav_item::NavItem;
 
@@ -75,29 +75,58 @@ pub fn page_header<R>(
         .heading()
         .color(ui.visuals().widgets.noninteractive.fg_stroke.color);
     title.append_to(&mut layout, ui.style(), FontSelection::Default, Align::LEFT);
-    let galley = ui.fonts(|fonts| fonts.layout_job(layout));
-    page_header_layout(ui, galley, right_aligned_content)
+    page_header_layout(ui, layout, right_aligned_content)
 }
 
+/// Show a page header with `title`, a title that is laid out but not yet shaped to a width.
+///
+/// The controls are laid out first, so that they keep the width they need. The title gets
+/// what is left. If that is not enough, the title is cut short with an ellipsis and is
+/// shown in full on hover.
 pub fn page_header_layout<R>(
     ui: &mut Ui,
-    galley: Arc<Galley>,
+    title: LayoutJob,
     right_aligned_content: impl FnOnce(&mut Ui) -> R,
 ) {
     ui.vertical(|ui| {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add_space(2.0);
-                ui.label(galley);
-            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(20.0);
-                right_aligned_content(ui);
+                let result = right_aligned_content(ui);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_space(2.0);
+                    show_title(ui, title);
+                });
+                result
             });
         });
         ui.add_space(10.0);
     });
+}
+
+/// Show a title in the width that is left.
+fn show_title(ui: &mut Ui, title: LayoutJob) {
+    let max_width = ui.available_width();
+    let whole_width = WidgetText::from(title.clone())
+        .into_galley(
+            ui,
+            Some(TextWrapMode::Extend),
+            f32::INFINITY,
+            FontSelection::Default,
+        )
+        .size()
+        .x;
+    let galley = WidgetText::from(title.clone()).into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        max_width,
+        FontSelection::Default,
+    );
+    let response = ui.label(galley);
+    if whole_width > max_width {
+        response.on_hover_text(title.text);
+    }
 }
 
 /// Create a label which truncates after max_width
