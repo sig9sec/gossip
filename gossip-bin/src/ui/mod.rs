@@ -747,11 +747,21 @@ impl GossipUi {
         // Start a thread that listens on GLOBALS.notify_ui_redraw and informs
         // the Context to redraw.  This can't be done in update() because update()
         // is only run periodically.
+        //
+        // The window is only redrawn on request, so the backend can't shut the
+        // window by itself. When it starts shutting down, the thread wakes the
+        // window one last time. The next update() then asks egui to close it.
         let copy_context = cctx.egui_ctx.clone();
+        let mut runstate = GLOBALS.read_runstate.clone();
         GLOBALS.runtime.spawn(Box::pin(async move {
             loop {
-                GLOBALS.notify_ui_redraw.notified().await;
-                copy_context.request_repaint();
+                tokio::select! {
+                    _ = GLOBALS.notify_ui_redraw.notified() => copy_context.request_repaint(),
+                    _ = runstate.wait_for(|runstate| *runstate == RunState::ShuttingDown) => {
+                        copy_context.request_repaint();
+                        break;
+                    }
+                }
             }
         }));
 
