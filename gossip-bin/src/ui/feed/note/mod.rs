@@ -747,7 +747,12 @@ pub fn render_note_inside_framing(
                         top: 0,
                     })
                     .show(ui, |ui| {
-                        ui.set_max_width(header_response.response.rect.width());
+                        // The footer is inset by the avatar column, so it may only use the
+                        // header's width minus that inset. Using the header's full width let a
+                        // long reaction list grow the note wider than the feed.
+                        ui.set_max_width(
+                            header_response.response.rect.width() - footer_margin_left as f32,
+                        );
 
                         if GLOBALS.delayed_posts.contains(&note.event.id) {
                             ui.add_space(6.0);
@@ -1064,36 +1069,22 @@ pub fn render_note_inside_framing(
                                         .on_disabled_hover_ui(hover_ui);
 
                                         if read_setting!(show_reactions_list) {
-                                            ui.with_layout(
-                                                Layout::left_to_right(Align::Center)
-                                                    .with_main_wrap(true),
-                                                |ui| {
-                                                    const S: f32 = 6.0;
-                                                    ui.spacing_mut().item_spacing =
-                                                        egui::vec2(0.0, S);
-                                                    for (pubkey, reaction) in &note.reactions.list {
-                                                        ui.allocate_ui(
-                                                            egui::vec2(250.0, 20.0), // @TODO estimated
-                                                            |ui| {
-                                                                ui.separator();
-                                                                ui.add_space(S);
-                                                                GossipUi::render_person_name_line(
-                                                                    app,
-                                                                    ui,
-                                                                    &person_lookup(*pubkey),
-                                                                    false,
-                                                                    true,
-                                                                );
-                                                                ui.add_space(S);
-                                                                ui.add(Label::new(
-                                                                    reaction.to_string(),
-                                                                ));
-                                                                ui.add_space(S);
-                                                            },
-                                                        );
-                                                    }
-                                                },
-                                            );
+                                            // The pills join the row of action buttons, and one that does
+                                            // not fit moves to a row of its own below.
+                                            ui.spacing_mut().item_spacing =
+                                                egui::vec2(0.0, REACTION_PILL_GAP);
+                                            for (pubkey, reaction) in &note.reactions.list {
+                                                let person = person_lookup(*pubkey);
+                                                ui.allocate_ui(
+                                                    egui::vec2(
+                                                        reaction_pill_width(ui, &person, *reaction),
+                                                        20.0,
+                                                    ),
+                                                    |ui| {
+                                                        render_reaction(app, ui, &person, *reaction)
+                                                    },
+                                                );
+                                            }
                                         } // @TODO implement zappers list here (see few lines below)
                                     }
                                 }
@@ -1941,6 +1932,53 @@ fn draw_seen_on(app: &mut GossipUi, ui: &mut Ui, note: &std::cell::Ref<NoteData>
     });
 
     response.unwrap_or(response2)
+}
+
+/// Horizontal space taken by the separator that starts each reaction pill.
+const REACTION_PILL_SEPARATOR: f32 = 6.0;
+
+/// Space on each side of the name and the reaction inside a reaction pill.
+const REACTION_PILL_GAP: f32 = 6.0;
+
+/// One entry of the reaction list under a note: a separator, the name of the
+/// reacting person, and the reaction.
+fn render_reaction(app: &mut GossipUi, ui: &mut Ui, person: &Person, reaction: char) {
+    ui.add(Separator::default().spacing(REACTION_PILL_SEPARATOR));
+    ui.add_space(REACTION_PILL_GAP);
+    GossipUi::render_person_name_line(app, ui, person, false, true);
+    ui.add_space(REACTION_PILL_GAP);
+    ui.add(Label::new(reaction.to_string()));
+    ui.add_space(REACTION_PILL_GAP);
+}
+
+/// Width to give [`render_reaction`].
+///
+/// egui moves an item to the next row when the width it is given does not fit on the current
+/// one, whatever its content turns out to be. Giving each pill its real width, instead of one
+/// generous estimate for all, wraps the list exactly where it needs to.
+fn reaction_pill_width(ui: &Ui, person: &Person, reaction: char) -> f32 {
+    let text_width = |text: &str, style: TextStyle| {
+        let font_id = ui
+            .style()
+            .text_styles
+            .get(&style)
+            .cloned()
+            .unwrap_or_default();
+        ui.fonts(|f| {
+            f.layout_no_wrap(text.to_owned(), font_id, egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+    };
+    // The name is shown as a menu button: its text plus padding on both sides.
+    let name =
+        text_width(&person.best_name(), TextStyle::Button) + 2.0 * ui.spacing().button_padding.x;
+    // A little slack, so that rounding cannot push the reaction onto a line of its own.
+    REACTION_PILL_SEPARATOR
+        + 3.0 * REACTION_PILL_GAP
+        + name
+        + text_width(&reaction.to_string(), TextStyle::Body)
+        + 2.0
 }
 
 fn person_lookup(pubkey: nostr_types::PublicKey) -> Person {
