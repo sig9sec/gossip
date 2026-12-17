@@ -220,6 +220,11 @@ pub async fn process_new_event(
         }
     }
 
+    // We have seen what we wrote ourselves. It is not unread, and is not highlighted as such.
+    if Some(event.pubkey) == GLOBALS.identity.public_key() {
+        GLOBALS.db().mark_event_viewed(event.id, None)?;
+    }
+
     // Create referenced relays and people, and update person_relay associations
     if seen_on.is_some() {
         for tag in event.tags.iter() {
@@ -828,5 +833,53 @@ pub fn update_global_followers(event: &Event) {
             GLOBALS.followers.write().add(event.pubkey);
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::test_storage;
+    use nostr_types::{Identity, PreEvent, PrivateKey};
+
+    #[tokio::test]
+    async fn what_we_wrote_ourselves_is_viewed() {
+        let storage = test_storage();
+        let me = PrivateKey::generate();
+        let my_pubkey = me.public_key();
+        GLOBALS.identity.set_private_key(me, "").unwrap();
+        let other = Identity::from_private_key(PrivateKey::generate(), "", 1).unwrap();
+
+        let mine = GLOBALS
+            .identity
+            .sign_event(PreEvent {
+                pubkey: my_pubkey,
+                created_at: Unixtime(3000),
+                kind: EventKind::TextNote,
+                tags: vec![],
+                content: "our own note".to_owned(),
+            })
+            .await
+            .unwrap();
+        let theirs = other
+            .sign_event(PreEvent {
+                pubkey: other.public_key().unwrap(),
+                created_at: Unixtime(3000),
+                kind: EventKind::TextNote,
+                tags: vec![],
+                content: "somebody else's note".to_owned(),
+            })
+            .await
+            .unwrap();
+
+        process_new_event(&mine, None, None, true, false)
+            .await
+            .unwrap();
+        process_new_event(&theirs, None, None, true, false)
+            .await
+            .unwrap();
+
+        assert!(storage.is_event_viewed(mine.id).unwrap());
+        assert!(!storage.is_event_viewed(theirs.id).unwrap());
     }
 }
