@@ -839,15 +839,13 @@ pub fn update_global_followers(event: &Event) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::test_storage;
+    use crate::storage::{test_identity, test_storage};
     use nostr_types::{Identity, PreEvent, PrivateKey};
 
     #[tokio::test]
     async fn what_we_wrote_ourselves_is_viewed() {
         let storage = test_storage();
-        let me = PrivateKey::generate();
-        let my_pubkey = me.public_key();
-        GLOBALS.identity.set_private_key(me, "").unwrap();
+        let my_pubkey = test_identity();
         let other = Identity::from_private_key(PrivateKey::generate(), "", 1).unwrap();
 
         let mine = GLOBALS

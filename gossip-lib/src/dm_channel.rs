@@ -133,7 +133,7 @@ pub struct DmChannelData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::test_storage;
+    use crate::storage::{test_identity, test_storage};
     use nostr_types::{Identity, PreEvent, PrivateKey, Tag};
 
     /// A private message from `sender` to `partner`.
@@ -150,9 +150,7 @@ mod tests {
     #[tokio::test]
     async fn own_private_messages_are_not_counted_as_unread() {
         let storage = test_storage();
-        let me = PrivateKey::generate();
-        let my_pubkey = me.public_key();
-        GLOBALS.identity.set_private_key(me, "").unwrap();
+        let my_pubkey = test_identity();
         let other = Identity::from_private_key(PrivateKey::generate(), "", 1).unwrap();
         let other_pubkey = other.public_key().unwrap();
 

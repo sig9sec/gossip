@@ -36,6 +36,26 @@ pub(crate) fn test_storage() -> &'static Storage {
     storage
 }
 
+/// The identity the tests share, with its key unlocked.
+///
+/// Tests run in parallel in one process and there is one global identity, so a test must not
+/// install a key of its own: another test could read that key in between.
+#[cfg(test)]
+pub(crate) fn test_identity() -> PublicKey {
+    use std::sync::OnceLock;
+
+    static PUBLIC_KEY: OnceLock<PublicKey> = OnceLock::new();
+    *PUBLIC_KEY.get_or_init(|| {
+        let private_key = nostr_types::PrivateKey::generate();
+        let public_key = private_key.public_key();
+        GLOBALS
+            .identity
+            .set_private_key(private_key, "")
+            .expect("the test identity unlocks");
+        public_key
+    })
+}
+
 #[cfg(test)]
 mod open_tables_tests {
     /// Every table has to be opened by `Storage::open_tables` before any
