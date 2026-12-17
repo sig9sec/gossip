@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: rustup update
       - run: cargo fmt --all -- --check
+      # The vendored video player is excluded from the workspace, so format it separately.
+      - run: cargo fmt --manifest-path egui-video/Cargo.toml -- --check
       - run: cargo clippy --locked --all-targets
       - run: cargo build --locked
       - run: cargo test --locked

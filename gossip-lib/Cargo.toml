@@ -79,7 +79,6 @@ regex = "1.10"
 reqwest = { version = "0.13", default-features=false, features = ["brotli", "deflate", "gzip", "json", "stream", "socks"] }
 resvg = "0.51"
 rhai = { version = "1.19", features = [ "std", "sync" ]}
-sdl2 = { version = "0.37", features = ["bundled"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.11"

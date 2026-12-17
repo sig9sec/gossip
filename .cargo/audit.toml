@@ -17,9 +17,9 @@ ignore = [
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
     # ringbuf 0.3 is only compiled with the optional video-ffmpeg feature,
-    # through the pinned egui-video fork. The bug needs an element whose
-    # Drop panics while a stream is skipped or cleared.
-    # Obsolete once egui-video is replaced by a release on a current egui.
+    # through the vendored copy of the video player. The bug needs an element
+    # whose Drop panics while a stream is skipped or cleared.
+    # Obsolete once that copy uses a newer ringbuf.
     "RUSTSEC-2026-0293",
 
     # zbus_names, zvariant and zvariant_derive are what zbus 4 is built from, and
@@ -41,9 +41,10 @@ ignore = [
     # so far.
     # Obsolete once console-subscriber does without it.
     "RUSTSEC-2026-0542",
-    # chrono and the timer crate that wraps it only serve the pinned egui-video
-    # fork, which is compiled only with the optional video-ffmpeg feature.
-    # Obsolete once egui-video is replaced by a copy that does without them.
+    # chrono and the timer crate that wraps it only serve the vendored copy of
+    # the video player, which is compiled only with the optional video-ffmpeg
+    # feature.
+    # Obsolete once that copy does without them.
     "RUSTSEC-2026-0543",
     # paste is used by two crates under the pinned egui 0.31 fork that are built
     # only on other platforms: accesskit_windows on Windows and metal on macOS.

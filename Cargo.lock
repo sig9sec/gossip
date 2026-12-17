@@ -1605,7 +1605,6 @@ dependencies = [
 [[package]]
 name = "egui-video"
 version = "0.1.0"
-source = "git+https://github.com/mikedilger/egui-video?rev=a6f335cfe0aa6824bf2d6fefbaaee27f7eca1a4e#a6f335cfe0aa6824bf2d6fefbaaee27f7eca1a4e"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2413,7 +2412,6 @@ dependencies = [
  "rhai",
  "rustls-native-certs",
  "rustls-pki-types",
- "sdl2",
  "serde",
  "serde_json",
  "sha2",
@@ -5154,7 +5152,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "951deab27af08ed9c6068b7b0d05a93c91f0a8eb16b6b816a5e73452a43521d3"
 dependencies = [
  "cfg-if",
- "cmake",
  "libc",
  "version-compare",
 ]

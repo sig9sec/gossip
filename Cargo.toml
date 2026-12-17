@@ -4,6 +4,9 @@ members = [
   "gossip-bin",
   "gossip-cache",
 ]
+# The optional video player needs the system FFmpeg and SDL2. It is built only
+# through the `video-ffmpeg` feature, never by a plain workspace build.
+exclude = ["egui-video"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -72,7 +75,3 @@ egui-winit = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f79
 egui_extras = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
 ecolor = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
 epaint = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
-
-[patch."https://github.com/mikedilger/egui-video"]
-egui = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
-eframe = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
