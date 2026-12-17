@@ -7,7 +7,7 @@ pub(super) fn update(app: &mut GossipUi, _ctx: &Context, _frame: &mut eframe::Fr
         ui.add_space(30.0);
 
         ui.add(Image::new(&app.icon)
-               .max_size(app.icon.size_vec2())
+               .max_size(app.icon.resolution_vec2())
                .maintain_aspect_ratio(true));
 
         ui.add_space(15.0);

@@ -47,7 +47,7 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, _frame: &mut eframe::Fra
 
     app.vert_scroll_area()
         .id_salt("people_lists_scroll")
-        .enable_scrolling(enabled)
+        .scroll_source(crate::ui::user_scrolling(enabled))
         .show(ui, |ui| {
             for (list, metadata) in all_lists {
                 let row_response = widgets::list_entry::clickable_frame(

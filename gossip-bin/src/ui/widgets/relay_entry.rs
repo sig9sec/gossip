@@ -345,9 +345,7 @@ impl RelayEntry {
         let response = ui
             .interact(btn_rect, id, Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| {
-            WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), galley.text())
-        });
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), galley.text()));
 
         let visuals = ui.style().interact(&response);
         {
@@ -381,7 +379,7 @@ impl RelayEntry {
     }
 
     fn paint_lower_buttons(&self, app: &mut GossipUi, ui: &mut Ui, rect: &Rect) -> Response {
-        let line_height = ui.fonts(|f| f.row_height(&FontId::default()));
+        let line_height = ui.fonts_mut(|f| f.row_height(&FontId::default()));
         let pos = rect.left_bottom() + vec2(TEXT_LEFT, -TEXT_BOTTOM - line_height);
         let is_personal = self.relay.has_any_usage_bit();
         let id = self.make_id("remove_link");
@@ -595,7 +593,7 @@ impl RelayEntry {
         ui.painter().rect_filled(
             bg_rect,
             egui::CornerRadius::same(bg_radius as u8),
-            ui.visuals().code_bg_color,
+            ui.visuals().code.bg_color,
         );
 
         fn switch(ui: &mut Ui, str: &str, on: bool) -> (RichText, Color32) {
@@ -1306,7 +1304,7 @@ impl RelayEntry {
 
         let perm_rect = Rect::from_min_size(pos, PERMISSION_SECTION_SIZE);
 
-        ui.allocate_new_ui(UiBuilder::new().max_rect(perm_rect), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(perm_rect), |ui| {
             if self.conn_require_permission {
                 let mut connect_permission = Permission::from(self.relay.allow_connect);
                 let response = permission_combo(ui, &mut connect_permission, "Allow Connect:");
@@ -1331,7 +1329,7 @@ impl RelayEntry {
     }
 
     fn make_id(&self, str: &str) -> Id {
-        (self.relay.url.to_string() + str).into()
+        Id::unique(self.relay.url.to_string() + str)
     }
 
     fn interact_bg_color(&self, response: &Response) -> Option<Color32> {

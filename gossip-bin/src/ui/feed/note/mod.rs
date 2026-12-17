@@ -180,7 +180,7 @@ pub fn render_note(
 
             // Record if the rendered note was visible
             {
-                let screen_rect = ctx.input(|i| i.screen_rect); // Rect
+                let screen_rect = ctx.input(|i| i.viewport_rect()); // Rect
                 let offscreen = bottom.y < 0.0 || top.y > screen_rect.max.y;
                 if !offscreen {
                     // Record that this note was visibly rendered
@@ -983,13 +983,6 @@ pub fn render_note_inside_framing(
                                     if let Some(reaction) = note.reactions.our_reaction {
                                         ui.label(RichText::new(reaction).size(16.0));
                                     } else if can_sign {
-                                        let bar_id = ui.id().with(format!(
-                                            "emoji_picker_{}",
-                                            note.event.id.as_hex_string()
-                                        ));
-                                        let mut bar_state =
-                                            egui::menu::BarState::load(ui.ctx(), bar_id);
-
                                         let button_response = ui
                                             .add(
                                                 Label::new(RichText::new('♡').size(20.0))
@@ -998,7 +991,7 @@ pub fn render_note_inside_framing(
                                             )
                                             .on_hover_cursor(egui::CursorIcon::PointingHand);
 
-                                        bar_state.bar_menu(&button_response, |ui| {
+                                        egui::Popup::menu(&button_response).show(|ui| {
                                             if let Some(emoji) = crate::ui::emojis::emoji_picker(ui)
                                             {
                                                 let _ = GLOBALS.to_overlord.send(
@@ -1010,10 +1003,9 @@ pub fn render_note_inside_framing(
                                                 );
                                             }
                                             if app.is_scrolling() {
-                                                ui.close_menu();
+                                                ui.close();
                                             }
                                         });
-                                        bar_state.store(ui.ctx(), bar_id);
                                     } else {
                                         ui.label(RichText::new('♡').size(20.0));
                                     }
@@ -1176,7 +1168,7 @@ pub fn render_note_inside_framing(
                                 + ui.spacing().item_spacing.y,
                         );
                     let ui_rect = Rect::from_points(&[top_left, bottom_right]);
-                    ui.allocate_new_ui(UiBuilder::new().max_rect(ui_rect), |ui| {
+                    ui.scope_builder(UiBuilder::new().max_rect(ui_rect), |ui| {
                         ui.with_layout(Layout::right_to_left(Align::default()), |ui| {
                             let response = draw_seen_on(app, ui, &note);
                             if let Some(indicator) = encryption_indicator {
@@ -1467,7 +1459,7 @@ fn render_repost(
 
                         // Record if the rendered repost was visible
                         {
-                            let screen_rect = ui.ctx().input(|i| i.screen_rect); // Rect
+                            let screen_rect = ui.ctx().input(|i| i.viewport_rect()); // Rect
                             let offscreen = bottom.y < 0.0 || top.y > screen_rect.max.y;
                             if !offscreen {
                                 // Record that this note was visibly rendered
@@ -1503,7 +1495,7 @@ fn note_actions(
     let response = Button::primary(&app.theme, text).small(true).show(ui);
     let menu = widgets::MoreMenu::simple(ui.auto_id_with(note.event.id))
         .with_min_size(vec2(100.0, 0.0))
-        .with_max_size(vec2(140.0, ui.ctx().available_rect().height()));
+        .with_max_size(vec2(140.0, ui.ctx().viewport_rect().height()));
     let mut items: Vec<MoreMenuItem> = Vec::new();
 
     // ---- Copy Text ----
@@ -1534,7 +1526,7 @@ fn note_actions(
                 ) {
                     app.modal = Some(Rc::new(ModalEntry {
                         min_size: vec2(300.0, 200.0),
-                        max_size: vec2(x * 1.2, y * 1.2).min(ui.ctx().screen_rect().size()),
+                        max_size: vec2(x * 1.2, y * 1.2).min(ui.ctx().viewport_rect().size()),
                         content: Rc::new(|ui, app| {
                             ui.vertical_centered(|ui| {
                                 if let Some(id) = app.render_qr {
@@ -1792,7 +1784,7 @@ fn note_actions(
                 app.render_raw = Some((note.event.id, json));
                 app.modal = Some(Rc::new(ModalEntry {
                     min_size: vec2(300.0, 200.0),
-                    max_size: ui.ctx().screen_rect().size() * 0.8,
+                    max_size: ui.ctx().viewport_rect().size() * 0.8,
                     content: Rc::new(|ui, app| {
                         ui.vertical(|ui| {
                             if let Some((id, json)) = &app.render_raw {
@@ -1850,7 +1842,7 @@ fn note_actions(
                 ) {
                     app.modal = Some(Rc::new(ModalEntry {
                         min_size: vec2(300.0, 200.0),
-                        max_size: vec2(x * 1.2, y * 1.2).min(ui.ctx().screen_rect().size()),
+                        max_size: vec2(x * 1.2, y * 1.2).min(ui.ctx().viewport_rect().size()),
                         content: Rc::new(|ui, app| {
                             ui.vertical_centered(|ui| {
                                 if let Some(id) = app.render_qr {
@@ -1976,7 +1968,7 @@ fn reaction_pill_width(ui: &Ui, person: &Person, reaction: char) -> f32 {
             .get(&style)
             .cloned()
             .unwrap_or_default();
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(text.to_owned(), font_id, egui::Color32::PLACEHOLDER)
                 .size()
                 .x

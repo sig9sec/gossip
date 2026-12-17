@@ -72,7 +72,7 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, _frame: &mut eframe::Fra
     ui.add_space(20.0);
     app.vert_scroll_area()
         .max_width(f32::INFINITY)
-        .max_height(ctx.screen_rect().height() - 400.0)
+        .max_height(ctx.viewport_rect().height() - 400.0)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {

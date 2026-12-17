@@ -246,7 +246,7 @@ pub(super) fn draw_icons(app: &mut GossipUi, ui: &mut Ui) {
                                 Align::LEFT,
                             );
                         ui.add(
-                            egui::Label::new(ui.fonts(|f| f.layout_job(layout_job)))
+                            egui::Label::new(ui.fonts_mut(|f| f.layout_job(layout_job)))
                                 .selectable(false),
                         );
                         ui.painter().set(
@@ -292,7 +292,7 @@ pub(super) fn draw_icons(app: &mut GossipUi, ui: &mut Ui) {
                                 Align::LEFT,
                             );
                         ui.add(
-                            egui::Label::new(ui.fonts(|f| f.layout_job(layout_job)))
+                            egui::Label::new(ui.fonts_mut(|f| f.layout_job(layout_job)))
                                 .selectable(false),
                         );
                         ui.painter().set(
@@ -338,7 +338,7 @@ pub(super) fn draw_icons(app: &mut GossipUi, ui: &mut Ui) {
                                 Align::LEFT,
                             );
                         ui.add(
-                            egui::Label::new(ui.fonts(|f| f.layout_job(layout_job)))
+                            egui::Label::new(ui.fonts_mut(|f| f.layout_job(layout_job)))
                                 .selectable(false),
                         );
                         ui.painter().set(
@@ -384,27 +384,34 @@ pub(super) fn update(app: &mut GossipUi, ui: &mut Ui) {
 
     let mut new_page = None;
     app.vert_scroll_area().show(ui, |ui| {
-        for entry in &app.notification_data.active {
+        // The index runs over the unfiltered list, so that filtering does not move an
+        // entry's id scope onto another entry.
+        for (index, entry) in app.notification_data.active.iter().enumerate() {
             if !entry.borrow().matches_filter(&app.notification_data.filter) {
                 continue;
             }
-            widgets::list_entry::make_frame(ui, None).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.set_height(37.0);
+            // Each entry needs an id scope of its own. A child ui inherits the scope of its
+            // parent, so without this all sibling entries share one, and the strip cells the
+            // entries are laid out with (which take their ids from that scope) collide.
+            ui.push_id(index, |ui| {
+                widgets::list_entry::make_frame(ui, None).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.set_height(37.0);
 
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(unixtime_to_string(
-                            entry.borrow().timestamp().try_into().unwrap_or_default(),
-                        ))
-                        .weak()
-                        .small(),
-                    );
-                    ui.add_space(10.0);
-                    ui.label(entry.borrow().title().small());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(unixtime_to_string(
+                                entry.borrow().timestamp().try_into().unwrap_or_default(),
+                            ))
+                            .weak()
+                            .small(),
+                        );
+                        ui.add_space(10.0);
+                        ui.label(entry.borrow().title().small());
+                    });
+
+                    new_page = entry.borrow_mut().show(&app.theme, ui);
                 });
-
-                new_page = entry.borrow_mut().show(&app.theme, ui);
             });
             if new_page.is_some() {
                 break;
@@ -486,7 +493,7 @@ fn approve_style(theme: &Theme, style: &mut Style) {
 }
 
 pub fn notification_filter_combo(app: &mut GossipUi, ui: &mut Ui) {
-    let filter_combo = egui::ComboBox::from_id_salt(egui::Id::from("NotificationFilterCombo"));
+    let filter_combo = egui::ComboBox::from_id_salt(egui::Id::unique("NotificationFilterCombo"));
     filter_combo
         .selected_text(app.notification_data.filter.get_name())
         .width(210.0)

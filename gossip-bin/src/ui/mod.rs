@@ -135,7 +135,6 @@ pub fn run() -> Result<(), Error> {
     let options = eframe::NativeOptions {
         viewport,
         centered: true,
-        vsync: true,
         renderer: if read_setting!(wgpu_renderer) {
             eframe::Renderer::Wgpu
         } else {
@@ -617,6 +616,21 @@ impl Drop for GossipUi {
     }
 }
 
+/// Whether a scroll area responds to the user.
+///
+/// This replaces `ScrollArea::enable_scrolling` of egui 0.31. egui 0.38 split that in two:
+/// `scroll` selects the axes that can scroll, and `scroll_source` says whether the user may
+/// scroll. Passing a plain `bool` to `scroll` enables *both* axes, which puts a horizontal
+/// scrollbar on every page as soon as content is slightly too wide.
+#[inline]
+pub(crate) fn user_scrolling(enabled: bool) -> egui::scroll_area::ScrollSource {
+    if enabled {
+        egui::scroll_area::ScrollSource::default()
+    } else {
+        egui::scroll_area::ScrollSource::NONE
+    }
+}
+
 impl GossipUi {
     fn new(cctx: &eframe::CreationContext<'_>) -> Self {
         fn texture_handle(
@@ -658,14 +672,20 @@ impl GossipUi {
         }
 
         let mut submenu_ids: HashMap<SubMenu, egui::Id> = HashMap::new();
-        submenu_ids.insert(SubMenu::Feeds, egui::Id::new(SubMenu::Feeds.as_id_str()));
-        submenu_ids.insert(SubMenu::Search, egui::Id::new(SubMenu::Search.as_id_str()));
+        submenu_ids.insert(SubMenu::Feeds, egui::Id::unique(SubMenu::Feeds.as_id_str()));
+        submenu_ids.insert(
+            SubMenu::Search,
+            egui::Id::unique(SubMenu::Search.as_id_str()),
+        );
         submenu_ids.insert(
             SubMenu::Account,
-            egui::Id::new(SubMenu::Account.as_id_str()),
+            egui::Id::unique(SubMenu::Account.as_id_str()),
         );
-        submenu_ids.insert(SubMenu::Relays, egui::Id::new(SubMenu::Relays.as_id_str()));
-        submenu_ids.insert(SubMenu::Help, egui::Id::new(SubMenu::Help.as_id_str()));
+        submenu_ids.insert(
+            SubMenu::Relays,
+            egui::Id::unique(SubMenu::Relays.as_id_str()),
+        );
+        submenu_ids.insert(SubMenu::Help, egui::Id::unique(SubMenu::Help.as_id_str()));
 
         // load Assets, but load again when DPI changes
         let assets = Assets::init(&cctx.egui_ctx);
@@ -680,17 +700,7 @@ impl GossipUi {
         );
 
         #[cfg(feature = "video-ffmpeg")]
-        let audio_device = {
-            let mut device = None;
-            if let Ok(init) = sdl2::init() {
-                if let Ok(audio) = init.audio() {
-                    if let Ok(dev) = egui_video::init_audio_device(&audio) {
-                        device = Some(dev);
-                    }
-                }
-            }
-            device
-        };
+        let audio_device = egui_video::AudioDevice::new().ok();
 
         // start with a fallback DPI here, unless we are overriding anyways
         // we won't know the native DPI until the `Viewport` has been created
@@ -717,7 +727,7 @@ impl GossipUi {
 
         // Honor sys dark mode, if set
         if read_setting!(follow_os_dark_mode) {
-            let sys_dark_mode = cctx.egui_ctx.style().visuals.dark_mode;
+            let sys_dark_mode = cctx.egui_ctx.global_style().visuals.dark_mode;
             if read_setting!(dark_mode) != sys_dark_mode {
                 write_setting!(dark_mode, sys_dark_mode);
             }
@@ -1049,15 +1059,15 @@ impl GossipUi {
         self.page = page;
     }
 
-    fn bottom_panel(&mut self, ctx: &Context) {
-        egui::TopBottomPanel::bottom("notification-panel")
+    fn bottom_panel(&mut self, root: &mut Ui) {
+        egui::Panel::bottom("notification-panel")
             .show_separator_line(true)
             .frame(
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(0, 0))
                     .fill(self.theme.navigation_bg_fill()),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     notifications::draw_icons(self, ui);
                     if read_setting!(frame_spinner) {
@@ -1081,8 +1091,8 @@ impl GossipUi {
             });
     }
 
-    fn side_panel(&mut self, ctx: &Context) {
-        egui::SidePanel::left("main-navigation-panel")
+    fn side_panel(&mut self, ctx: &Context, root: &mut Ui) {
+        egui::Panel::left("main-navigation-panel")
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
@@ -1100,7 +1110,7 @@ impl GossipUi {
                     })
                     .fill(self.theme.navigation_bg_fill()),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 self.begin_ui(ui);
 
                 // Cut indentation
@@ -1116,10 +1126,10 @@ impl GossipUi {
                 // The post button stays at the bottom of the panel, and the navigation
                 // above it scrolls when it is taller than the space left, as it is with
                 // the interface zoomed in.
-                egui::TopBottomPanel::bottom("navigation-footer")
+                egui::Panel::bottom("navigation-footer")
                     .frame(egui::Frame::NONE)
                     .show_separator_line(false)
-                    .show_inside(ui, |ui| {
+                    .show(ui, |ui| {
                         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                             ui.add_space(6.0);
                             self.add_unlock_or_post(ui);
@@ -1848,7 +1858,7 @@ impl GossipUi {
             MediaLoadingResult::Disabled => MediaLoadingResult::Disabled,
             MediaLoadingResult::Loading => MediaLoadingResult::Loading,
             MediaLoadingResult::Ready(bytes) => {
-                if let Ok(player) = Player::new_from_bytes(ctx, &bytes) {
+                if let Ok(player) = Player::from_bytes(ctx, &bytes) {
                     if let Some(audio) = &mut self.audio_device {
                         if let Ok(player) = player.with_audio(audio) {
                             let player_ref = Rc::new(RefCell::new(player));
@@ -2195,7 +2205,7 @@ impl GossipUi {
 
     #[inline]
     fn vert_scroll_area(&self) -> ScrollArea {
-        ScrollArea::vertical().enable_scrolling(self.enable_ui())
+        ScrollArea::vertical().scroll_source(user_scrolling(self.enable_ui()))
     }
 
     #[inline]
@@ -2252,12 +2262,21 @@ fn status_message(ui: &mut Ui, text: &str, rich: RichText) -> bool {
 }
 
 impl eframe::App for GossipUi {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.update(&ctx, ui, frame);
+    }
+}
+
+impl GossipUi {
     // This runs whenever repainting has been scheduled. Egui detects and schedules things
     // like mouse input, cursor flash, fade in, etc, and schedules repaints for these.
     //
     // We also have to schedule repaints when something changes with things like
     // ctx.schedule_repaint()
-    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+    //
+    // `root` is the Ui covering the whole viewport. Top level panels are shown inside it.
+    fn update(&mut self, ctx: &Context, root: &mut Ui, frame: &mut eframe::Frame) {
         // Run only on first frame
         if self.frame_count == 0 {
             // Initialize scaling, now that we have a Viewport
@@ -2289,16 +2308,19 @@ impl eframe::App for GossipUi {
 
         if *GLOBALS.read_runstate.borrow() == RunState::ShuttingDown {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            // egui acts on the close request in the next frame. Ask for that frame,
+            // or the window sits idle until something else makes it repaint.
+            ctx.request_repaint();
             return;
         }
 
         // How much scrolling has been requested by inputs during this frame?
         let compose_area_is_focused =
-            ctx.memory(|mem| mem.has_focus(egui::Id::new("compose_area")));
+            ctx.memory(|mem| mem.has_focus(egui::Id::unique("compose_area")));
         let mut requested_scroll: f32 = 0.0;
         ctx.input(|i| {
             // Consider mouse inputs
-            requested_scroll = i.raw_scroll_delta.y * read_setting!(mouse_acceleration);
+            requested_scroll = i.smooth_scroll_delta().y * read_setting!(mouse_acceleration);
 
             // Consider keyboard inputs unless compose area is focused
             if !compose_area_is_focused {
@@ -2309,12 +2331,12 @@ impl eframe::App for GossipUi {
                     requested_scroll += 50.0;
                 }
                 if i.key_pressed(egui::Key::PageUp) {
-                    let screen_rect = i.screen_rect;
+                    let screen_rect = i.viewport_rect();
                     let window_height = screen_rect.max.y - screen_rect.min.y;
                     requested_scroll += window_height * 0.75;
                 }
                 if i.key_pressed(egui::Key::PageDown) {
-                    let screen_rect = i.screen_rect;
+                    let screen_rect = i.viewport_rect();
                     let window_height = screen_rect.max.y - screen_rect.min.y;
                     requested_scroll -= window_height * 0.75;
                 }
@@ -2385,7 +2407,7 @@ impl eframe::App for GossipUi {
         let mut theme = Theme::from_settings();
         if read_setting!(follow_os_dark_mode) {
             // detect if the OS has changed dark/light mode
-            let os_dark_mode = ctx.style().visuals.dark_mode;
+            let os_dark_mode = ctx.global_style().visuals.dark_mode;
             if os_dark_mode != theme.dark_mode {
                 // switch to the OS setting
                 write_setting!(dark_mode, os_dark_mode);
@@ -2410,23 +2432,23 @@ impl eframe::App for GossipUi {
 
         // If login is forced, it takes over
         if GLOBALS.wait_for_login.load(Ordering::Relaxed) {
-            return force_login(self, ctx);
+            return force_login(self, ctx, root);
         }
 
         // If data migration, show that screen
         if GLOBALS.wait_for_data_migration.load(Ordering::Relaxed) {
-            return wait_for_data_migration(self, ctx);
+            return wait_for_data_migration(self, root);
         }
 
         // If database is being pruned, show that screen
         let optstatus = GLOBALS.prune_status.read();
         if let Some(status) = optstatus.as_ref() {
-            return wait_for_prune(self, ctx, status);
+            return wait_for_prune(self, root, status);
         }
 
         // Wizard does its own panels
         if let Page::Wizard(wp) = self.page {
-            return wizard::update(self, ctx, frame, wp);
+            return wizard::update(self, ctx, root, frame, wp);
         }
 
         // Modal dialogue
@@ -2440,10 +2462,10 @@ impl eframe::App for GossipUi {
         }
 
         // Bottom Panel
-        self.bottom_panel(ctx);
+        self.bottom_panel(root);
 
         // Side panel
-        self.side_panel(ctx);
+        self.side_panel(ctx, root);
 
         let (show_top_post_area, show_bottom_post_area) = if self.show_post_area_fn() {
             let posting_area_at_top = if matches!(self.page, Page::Feed(FeedKind::DmChat(_))) {
@@ -2472,7 +2494,9 @@ impl eframe::App for GossipUi {
             }
         };
 
-        egui::TopBottomPanel::top("top-panel")
+        // The panel opens and closes with an animation, as before.
+        let mut is_expanded = show_top_post_area || has_warning;
+        let _ = egui::Panel::top("top-panel")
             .frame(
                 egui::Frame::side_top_panel(&self.theme.get_style()).inner_margin(egui::Margin {
                     left: 20,
@@ -2482,10 +2506,8 @@ impl eframe::App for GossipUi {
                 }),
             )
             .resizable(true)
-            .show_animated(
-                ctx,
-                show_top_post_area || has_warning,
-                |ui| {
+            .drag_to_open(false)
+            .show_collapsible(root, &mut is_expanded, |ui| {
                     self.begin_ui(ui);
                     #[cfg(feature = "video-ffmpeg")]
                     {
@@ -2511,7 +2533,8 @@ impl eframe::App for GossipUi {
 
         let resizable = true;
 
-        egui::TopBottomPanel::bottom("bottom-panel")
+        let mut is_expanded = show_bottom_post_area;
+        let _ = egui::Panel::bottom("bottom-panel")
             .frame({
                 let frame = egui::Frame::side_top_panel(&self.theme.get_style());
                 frame.inner_margin(egui::Margin {
@@ -2523,7 +2546,8 @@ impl eframe::App for GossipUi {
             })
             .resizable(resizable)
             .show_separator_line(false)
-            .show_animated(ctx, show_bottom_post_area, |ui| {
+            .drag_to_open(false)
+            .show_collapsible(root, &mut is_expanded, |ui| {
                 self.begin_ui(ui);
                 if show_bottom_post_area {
                     ui.add_space(7.0);
@@ -2551,7 +2575,7 @@ impl eframe::App for GossipUi {
                     bottom: 0,
                 })
             })
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 self.begin_ui(ui);
                 match self.page {
                     Page::DmChatList => dm_chat_list::update(self, ctx, frame, ui),
@@ -2585,7 +2609,7 @@ impl eframe::App for GossipUi {
     }
 }
 
-fn force_login(app: &mut GossipUi, ctx: &Context) {
+fn force_login(app: &mut GossipUi, ctx: &Context, root: &mut Ui) {
     egui::CentralPanel::default()
         .frame({
             let frame = egui::Frame::central_panel(&app.theme.get_style());
@@ -2596,14 +2620,14 @@ fn force_login(app: &mut GossipUi, ctx: &Context) {
                 bottom: 0,
             })
             .fill({
-                if ctx.style().visuals.dark_mode {
+                if ctx.global_style().visuals.dark_mode {
                     egui::Color32::from_rgb(0x28, 0x28, 0x28)
                 } else {
                     Color32::WHITE
                 }
             })
         })
-        .show(ctx, |ui| {
+        .show(root, |ui| {
             let frame = egui::Frame::NONE;
             let area = egui::Area::new(ui.auto_id_with("login_screen"))
                 .movable(false)
@@ -2758,7 +2782,7 @@ fn cancel_login() {
     GLOBALS.wait_for_login_notify.notify_one();
 }
 
-fn wait_for_data_migration(app: &mut GossipUi, ctx: &Context) {
+fn wait_for_data_migration(app: &mut GossipUi, root: &mut Ui) {
     egui::CentralPanel::default()
         .frame({
             let frame = egui::Frame::central_panel(&app.theme.get_style());
@@ -2769,14 +2793,14 @@ fn wait_for_data_migration(app: &mut GossipUi, ctx: &Context) {
                 bottom: 0,
             })
         })
-        .show(ctx, |ui| {
+        .show(root, |ui| {
             ui.centered_and_justified(|ui| {
                 ui.heading("Please wait for the data migration to complete...");
             });
         });
 }
 
-fn wait_for_prune(app: &mut GossipUi, ctx: &Context, status: &str) {
+fn wait_for_prune(app: &mut GossipUi, root: &mut Ui, status: &str) {
     egui::CentralPanel::default()
         .frame({
             let frame = egui::Frame::central_panel(&app.theme.get_style());
@@ -2787,7 +2811,7 @@ fn wait_for_prune(app: &mut GossipUi, ctx: &Context, status: &str) {
                 bottom: 0,
             })
         })
-        .show(ctx, |ui| {
+        .show(root, |ui| {
             ui.heading("Please wait for the database prune to complete...");
             ui.label(status);
         });
@@ -2797,7 +2821,7 @@ fn wait_for_prune(app: &mut GossipUi, ctx: &Context, status: &str) {
 fn read_feed_include_all(feed_kind: &FeedKind, ctx: &Context) -> bool {
     let mut key = feed_kind.anchor_key();
     key.push_str("_include_all");
-    let egui_id = egui::Id::new(key);
+    let egui_id = egui::Id::unique(key);
     let include_all: bool = ctx.data_mut(|d| d.get_persisted(egui_id)).unwrap_or(false);
     include_all
 }
@@ -2806,6 +2830,6 @@ fn read_feed_include_all(feed_kind: &FeedKind, ctx: &Context) -> bool {
 fn write_feed_include_all(feed_kind: &FeedKind, ctx: &Context, val: bool) {
     let mut key = feed_kind.anchor_key();
     key.push_str("_include_all");
-    let egui_id = egui::Id::new(key);
+    let egui_id = egui::Id::unique(key);
     ctx.data_mut(|d| d.insert_persisted(egui_id, val));
 }

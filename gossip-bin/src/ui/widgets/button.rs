@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use egui_winit::egui::{
-    self, vec2, CornerRadius, Galley, NumExt, Rect, Response, Sense, Stroke, StrokeKind, TextStyle,
-    Ui, Vec2, Widget, WidgetInfo, WidgetText, WidgetType,
+    self, vec2, CornerRadius, Galley, NumExt, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    TextStyle, Ui, Vec2, Widget, WidgetInfo, WidgetText,
 };
 
 use crate::ui::theme::{DefaultTheme, ThemeDef};
@@ -245,9 +245,9 @@ impl Button<'_> {
         let (rect, response) = ui.allocate_at_least(desired_size, Sense::click());
         response.widget_info(|| {
             if let Some(text) = text {
-                WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text.text())
+                WidgetInfo::labeled(Role::Button, ui.is_enabled(), text.text())
             } else {
-                WidgetInfo::new(WidgetType::Button)
+                WidgetInfo::new(Role::Button)
             }
         });
 

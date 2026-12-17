@@ -140,9 +140,11 @@ impl NavItem {
         }
 
         let valign = ui.layout().vertical_align();
-        let mut layout_job = self
-            .text
-            .into_layout_job(ui.style(), FontSelection::Default, valign);
+        let mut layout_job = std::sync::Arc::unwrap_or_clone(self.text.into_layout_job(
+            ui.style(),
+            FontSelection::Default,
+            valign,
+        ));
 
         let truncate = self.truncate;
         let wrap = !truncate
@@ -170,15 +172,15 @@ impl NavItem {
             if let Some(first_section) = layout_job.sections.first_mut() {
                 first_section.leading_space = first_row_indentation;
             }
-            let galley = ui.fonts(|fonts| fonts.layout_job(layout_job));
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(layout_job));
 
             let pos = pos2(ui.max_rect().left(), ui.cursor().top());
             assert!(!galley.rows.is_empty(), "Galleys are never empty");
             // collect a response from many rows:
-            let rect = galley.rows[0].rect.translate(vec2(pos.x, pos.y));
+            let rect = galley.rows[0].rect().translate(vec2(pos.x, pos.y));
             let mut response = ui.allocate_rect(rect, sense);
             for row in galley.rows.iter().skip(1) {
-                let rect = row.rect.translate(vec2(pos.x, pos.y));
+                let rect = row.rect().translate(vec2(pos.x, pos.y));
                 response |= ui.allocate_rect(rect, sense);
             }
             (pos, galley, response)
@@ -196,7 +198,7 @@ impl NavItem {
             layout_job.halign = ui.layout().horizontal_placement();
             layout_job.justify = ui.layout().horizontal_justify();
 
-            let galley = ui.fonts(|fonts| fonts.layout_job(layout_job));
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(layout_job));
             let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
             let galley_pos = match galley.job.halign {
                 Align::LEFT => rect.left_top(),
@@ -215,8 +217,7 @@ impl Widget for NavItem {
         let hover_color = self.hover_color;
         let active_color = self.active_color;
         let (pos, galley, response) = self.layout_in_ui(ui);
-        response
-            .widget_info(|| WidgetInfo::labeled(WidgetType::Label, ui.is_enabled(), galley.text()));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), galley.text()));
 
         if ui.is_rect_visible(response.rect) {
             let color = if hover_color.is_some() && response.hovered() {

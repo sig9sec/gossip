@@ -35,7 +35,7 @@ impl<'a> CoverageEntry<'a> {
     }
 
     fn make_id(&self, str: &str) -> Id {
-        (self.pk.as_hex_string() + str).into()
+        Id::unique(self.pk.as_hex_string() + str)
     }
 
     pub(super) fn show(&self, ui: &mut Ui, app: &mut GossipUi) -> Response {

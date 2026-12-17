@@ -143,7 +143,7 @@ fn render_searched_note_maybe_fake(
     ui: &mut Ui,
     event: &Event,
 ) {
-    let screen_rect = ctx.input(|i| i.screen_rect); // Rect
+    let screen_rect = ctx.input(|i| i.viewport_rect()); // Rect
     let pos2 = ui.next_widget_position();
     let height = match app.search_note_height.get(&event.id) {
         Some(h) => *h,

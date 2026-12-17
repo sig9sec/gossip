@@ -16,6 +16,19 @@ impl DefaultTheme {
     fn button_padding() -> Vec2 {
         vec2(4.0, 1.0)
     }
+
+    /// White at the given opacity, computed the way egui 0.31 did when this theme was written.
+    ///
+    /// egui 0.31 built `Color32::from_white_alpha` through the linear `Rgba` type and encoded
+    /// the premultiplied color to gamma space without undoing the premultiplication first.
+    /// A faint white therefore came out several times brighter than its opacity suggests
+    /// (opacity 1 gave a color value of 13). The theme's values were chosen with that in mind.
+    /// egui 0.38 builds the color literally (opacity 1 gives color value 1), which leaves the
+    /// plain button background, number fields and radio buttons almost invisible.
+    fn white_alpha(alpha: u8) -> Color32 {
+        let brightness = ecolor::gamma_u8_from_linear_f32(f32::from(alpha) / 255.0);
+        Color32::from_rgba_premultiplied(brightness, brightness, brightness, alpha)
+    }
 }
 
 // Trait for creating different types of shadows
@@ -183,6 +196,11 @@ impl ThemeDef for DefaultTheme {
         // /// Button size is text size plus this on each side
         style.spacing.button_padding = Self::button_padding();
 
+        // These are the egui 0.31 defaults the layout was designed with.
+        // egui 0.38 defaults to 4.0 and 20.0, which makes every row taller.
+        style.spacing.item_spacing = vec2(8.0, 3.0);
+        style.spacing.interact_size = vec2(40.0, 18.0);
+
         // /// Horizontal and vertical margins within a menu frame.
         // pub menu_margin: Margin,
 
@@ -241,15 +259,15 @@ impl ThemeDef for DefaultTheme {
                 widgets: Widgets {
                     noninteractive: WidgetVisuals {
                         weak_bg_fill: Color32::from_gray(27),
-                        bg_fill: Color32::from_white_alpha(8),
+                        bg_fill: Self::white_alpha(8),
                         bg_stroke: Stroke::new(2.0_f32, Color32::from_gray(48)), // separators, borders
                         fg_stroke: Stroke::new(1.0_f32, Color32::from_gray(200)), // normal text color
                         corner_radius: CornerRadius::same(2),
                         expansion: 0.0,
                     },
                     inactive: WidgetVisuals {
-                        weak_bg_fill: Color32::from_white_alpha(1), // button background
-                        bg_fill: Color32::from_white_alpha(6),
+                        weak_bg_fill: Self::white_alpha(1), // button background
+                        bg_fill: Self::white_alpha(6),
                         bg_stroke: Stroke::new(0.0_f32, Color32::from_gray(72)), // separators, borders
                         // The following is used for All buttons, any clickable text,
                         //    AND text inputs, whether they are inactive OR active. It's really
@@ -259,10 +277,10 @@ impl ThemeDef for DefaultTheme {
                         expansion: 2.0,
                     },
                     hovered: WidgetVisuals {
-                        weak_bg_fill: Color32::from_white_alpha(4),
-                        bg_fill: Color32::from_white_alpha(20),
+                        weak_bg_fill: Self::white_alpha(4),
+                        bg_fill: Self::white_alpha(20),
                         bg_stroke: Stroke::new(0.0_f32, Self::accent_color(dark_mode)), // e.g. hover over window edge or button
-                        fg_stroke: Stroke::new(1.5_f32, Color32::from_white_alpha(240)),
+                        fg_stroke: Stroke::new(1.5_f32, Self::white_alpha(240)),
                         corner_radius: CornerRadius::same(3),
                         expansion: 2.0,
                     },
@@ -289,7 +307,10 @@ impl ThemeDef for DefaultTheme {
                 panel_fill: Self::neutral_875(),  // panel backgrounds, even-table-rows
                 faint_bg_color: Color32::from_gray(20), // odd-table-rows
                 extreme_bg_color: Color32::from_gray(45), // text input background; scrollbar background
-                code_bg_color: Color32::from_gray(64),    // ???
+                code: eframe::egui::CodeVisuals {
+                    bg_color: Color32::from_gray(64),
+                    ..Default::default()
+                }, // ???
 
                 // Foreground colors
                 window_stroke: Stroke::new(1.0_f32, Color32::from_black_alpha(10)),
@@ -310,7 +331,6 @@ impl ThemeDef for DefaultTheme {
                 menu_corner_radius: CornerRadius::same(2),
                 slider_trailing_fill: true,
                 handle_shape: HandleShape::Circle,
-                striped: true,
                 window_corner_radius: CornerRadius::same(6),
                 window_highlight_topmost: false,
                 resize_corner_size: 12.0,
@@ -320,13 +340,16 @@ impl ThemeDef for DefaultTheme {
                     preview: false,
                     ..Default::default()
                 },
-                clip_rect_margin: 3.0, // should be at least half the size of the widest frame stroke + max WidgetVisuals::expansion
                 button_frame: true,
                 collapsing_header_frame: false,
                 interact_cursor: None,
                 image_loading_spinners: true,
                 numeric_color_space: NumericColorSpace::GammaByte,
+                ..Default::default()
             };
+            // Grids and tables are striped. The old `striped` field of `Visuals` is gone.
+            style.visuals.grid.striped = true;
+            style.visuals.table.striped = true;
         } else {
             style.visuals = Visuals {
                 dark_mode: false,
@@ -381,7 +404,10 @@ impl ThemeDef for DefaultTheme {
                 panel_fill: Self::neutral_200(),  // panel backgrounds, even-table-rows
                 faint_bg_color: Color32::from_gray(248), // odd-table-rows
                 extreme_bg_color: Color32::from_gray(246), // text input background; scrollbar background
-                code_bg_color: Color32::from_gray(230),    // ???
+                code: eframe::egui::CodeVisuals {
+                    bg_color: Color32::from_gray(230),
+                    ..Default::default()
+                }, // ???
 
                 // Foreground colors
                 window_stroke: Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
@@ -402,7 +428,6 @@ impl ThemeDef for DefaultTheme {
                 menu_corner_radius: CornerRadius::same(2),
                 slider_trailing_fill: true,
                 handle_shape: egui_winit::egui::style::HandleShape::Circle,
-                striped: true,
                 window_corner_radius: CornerRadius::same(6),
                 window_highlight_topmost: false,
                 resize_corner_size: 12.0,
@@ -411,13 +436,16 @@ impl ThemeDef for DefaultTheme {
                     preview: false,
                     ..Default::default()
                 },
-                clip_rect_margin: 3.0, // should be at least half the size of the widest frame stroke + max WidgetVisuals::expansion
                 button_frame: true,
                 collapsing_header_frame: false,
                 interact_cursor: None,
                 image_loading_spinners: true,
                 numeric_color_space: NumericColorSpace::GammaByte,
+                ..Default::default()
             };
+            // Grids and tables are striped. The old `striped` field of `Visuals` is gone.
+            style.visuals.grid.striped = true;
+            style.visuals.table.striped = true;
         }
         style
     }
@@ -431,7 +459,7 @@ impl ThemeDef for DefaultTheme {
                 Stroke::new(0.0_f32, style.visuals.panel_fill.gamma_multiply(0.6));
             style.visuals.widgets.active.bg_fill = Color32::from_black_alpha(20);
             style.visuals.widgets.active.fg_stroke.color = style.visuals.window_fill;
-            style.visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(2);
+            style.visuals.widgets.hovered.bg_fill = Self::white_alpha(2);
             style.visuals.widgets.hovered.fg_stroke.color =
                 style.visuals.panel_fill.gamma_multiply(0.6);
             style.visuals.selection.bg_fill = Self::accent_color(dark_mode).gamma_multiply(1.0);
@@ -443,7 +471,7 @@ impl ThemeDef for DefaultTheme {
                 Stroke::new(0.0_f32, style.visuals.panel_fill.gamma_multiply(0.6));
             style.visuals.widgets.active.bg_fill = style.visuals.panel_fill.gamma_multiply(0.6);
             style.visuals.widgets.active.fg_stroke.color = style.visuals.window_fill;
-            style.visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(2);
+            style.visuals.widgets.hovered.bg_fill = Self::white_alpha(2);
             style.visuals.widgets.hovered.fg_stroke.color =
                 style.visuals.panel_fill.gamma_multiply(0.6);
             style.visuals.selection.bg_fill = Self::accent_color(dark_mode).gamma_multiply(1.0);
@@ -477,8 +505,7 @@ impl ThemeDef for DefaultTheme {
             style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
             style.visuals.widgets.inactive.weak_bg_fill = style.visuals.faint_bg_color;
             style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-            style.visuals.widgets.inactive.bg_stroke =
-                Stroke::new(1.0_f32, Color32::from_white_alpha(40));
+            style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Self::white_alpha(40));
             style.visuals.widgets.hovered.weak_bg_fill = Self::darken_color(accent_color, 0.2);
             style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
             style.visuals.widgets.hovered.bg_stroke =
@@ -514,8 +541,7 @@ impl ThemeDef for DefaultTheme {
             style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
             style.visuals.widgets.inactive.weak_bg_fill = style.visuals.faint_bg_color;
             style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-            style.visuals.widgets.inactive.bg_stroke =
-                Stroke::new(1.0_f32, Color32::from_white_alpha(40));
+            style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Self::white_alpha(40));
             style.visuals.widgets.hovered.weak_bg_fill = Self::darken_color(accent_color, 0.2);
             style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
             style.visuals.widgets.hovered.bg_stroke =
@@ -714,7 +740,7 @@ impl ThemeDef for DefaultTheme {
 
     fn navigation_text_deactivated_color(dark_mode: bool) -> eframe::egui::Color32 {
         if dark_mode {
-            Color32::from_white_alpha(10)
+            Self::white_alpha(10)
         } else {
             Color32::from_black_alpha(100)
         }
@@ -722,7 +748,7 @@ impl ThemeDef for DefaultTheme {
 
     fn navigation_text_color(dark_mode: bool) -> eframe::egui::Color32 {
         if dark_mode {
-            Color32::from_white_alpha(40)
+            Self::white_alpha(40)
         } else {
             Color32::from_black_alpha(140)
         }
@@ -730,7 +756,7 @@ impl ThemeDef for DefaultTheme {
 
     fn navigation_text_active_color(dark_mode: bool) -> eframe::egui::Color32 {
         if dark_mode {
-            Color32::from_white_alpha(140)
+            Self::white_alpha(140)
         } else {
             Color32::from_black_alpha(200)
         }
@@ -742,7 +768,7 @@ impl ThemeDef for DefaultTheme {
 
     fn navigation_header_active_color(dark_mode: bool) -> eframe::egui::Color32 {
         if dark_mode {
-            Color32::from_white_alpha(80)
+            Self::white_alpha(80)
         } else {
             Color32::from_black_alpha(80)
         }

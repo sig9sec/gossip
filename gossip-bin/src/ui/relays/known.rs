@@ -51,7 +51,7 @@ pub(super) fn update(app: &mut GossipUi, _ctx: &Context, _frame: &mut eframe::Fr
         },
     );
 
-    let id_salt: Id = "KnowRelaysScroll".into();
+    let id_salt = Id::unique("KnowRelaysScroll");
 
     super::relay_scroll_list(app, ui, relays, id_salt);
 }

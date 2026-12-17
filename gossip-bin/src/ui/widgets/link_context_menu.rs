@@ -17,7 +17,7 @@ fn draw_open_and_copy(ui: &mut Ui, url_string: String) {
                     new_tab: modifiers.any(),
                 }));
         });
-        ui.close_menu();
+        ui.close();
         GLOBALS
             .status_queue
             .write()
@@ -26,7 +26,7 @@ fn draw_open_and_copy(ui: &mut Ui, url_string: String) {
 
     if ui.button("Copy URL").on_hover_text(&url_string).clicked() {
         ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(url_string)));
-        ui.close_menu();
+        ui.close();
         GLOBALS
             .status_queue
             .write()
@@ -54,7 +54,7 @@ pub(in crate::ui) fn show_link_context(ui: &mut Ui, app: &mut GossipUi, url_stri
     draw_open_and_copy(ui, url_string);
 
     if app.is_scrolling() {
-        ui.close_menu();
+        ui.close();
     }
 }
 
@@ -65,6 +65,6 @@ pub(in crate::ui) fn show_media_link_context(ui: &mut Ui, app: &mut GossipUi, ur
     // This is at the end because if the menu is closed while empty,
     // the next time it opens, it will have a width that is too small.
     if app.is_scrolling() {
-        ui.close_menu();
+        ui.close();
     }
 }

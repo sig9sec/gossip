@@ -51,7 +51,7 @@ pub(super) fn update(app: &mut GossipUi, _ctx: &Context, _frame: &mut eframe::Fr
         },
     );
 
-    let id_salt: Id = "RelayActivityMonitorScroll".into();
+    let id_salt = Id::unique("RelayActivityMonitorScroll");
 
     super::relay_scroll_list(app, ui, relays, id_salt);
 }

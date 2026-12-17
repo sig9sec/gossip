@@ -40,7 +40,7 @@ pub fn modal_popup(
             let tr = ui.max_rect().right_top() + egui::vec2(MARGIN_X, -MARGIN_Y);
             let rect =
                 egui::Rect::from_x_y_ranges(tr.x - 30.0..=tr.x - 15.0, tr.y + 15.0..=tr.y + 30.0);
-            egui::Area::new(egui::Id::new("modal_popup_sym"))
+            egui::Area::new(egui::Id::unique("modal_popup_sym"))
                 .movable(false)
                 .order(egui::Order::Foreground)
                 .fixed_pos(rect.left_top())
@@ -55,21 +55,21 @@ pub fn modal_popup(
         }
     };
 
-    egui::Area::new(egui::Id::new("hide-background-area"))
-        .fixed_pos(ctx.screen_rect().left_top())
+    egui::Area::new(egui::Id::unique("hide-background-area"))
+        .fixed_pos(ctx.viewport_rect().left_top())
         .movable(false)
         .interactable(false)
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             ui.painter().rect_filled(
-                ctx.screen_rect(),
+                ctx.viewport_rect(),
                 egui::CornerRadius::same(0),
                 egui::Color32::from_rgba_unmultiplied(0, 0, 0, 80),
             );
         });
 
-    let mut frame = egui::Frame::popup(&ctx.style());
-    let area = egui::Area::new(egui::Id::new("modal-popup"))
+    let mut frame = egui::Frame::popup(&ctx.global_style());
+    let area = egui::Area::new(egui::Id::unique("modal-popup"))
         .movable(false)
         .interactable(true)
         .constrain(true)
@@ -109,7 +109,7 @@ pub fn modal_popup_dyn(
                 + egui::vec2(MARGIN_X, -MARGIN_Y);
             let rect =
                 egui::Rect::from_x_y_ranges(tr.x - 30.0..=tr.x - 15.0, tr.y + 15.0..=tr.y + 30.0);
-            let response = egui::Area::new(egui::Id::new("modal_popup_sym"))
+            let response = egui::Area::new(egui::Id::unique("modal_popup_sym"))
                 .movable(false)
                 .order(egui::Order::Foreground)
                 .fixed_pos(rect.left_top())
@@ -128,21 +128,21 @@ pub fn modal_popup_dyn(
         }
     };
 
-    egui::Area::new(egui::Id::new("hide-background-area"))
-        .fixed_pos(ctx.screen_rect().left_top())
+    egui::Area::new(egui::Id::unique("hide-background-area"))
+        .fixed_pos(ctx.viewport_rect().left_top())
         .movable(false)
         .interactable(false)
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             ui.painter().rect_filled(
-                ctx.screen_rect(),
+                ctx.viewport_rect(),
                 egui::CornerRadius::same(0),
                 egui::Color32::from_rgba_unmultiplied(0, 0, 0, 80),
             );
         });
 
-    let mut frame = egui::Frame::popup(&ctx.style());
-    let area = egui::Area::new(egui::Id::new("modal-popup"))
+    let mut frame = egui::Frame::popup(&ctx.global_style());
+    let area = egui::Area::new(egui::Id::unique("modal-popup"))
         .movable(false)
         .interactable(true)
         .constrain(true)

@@ -198,6 +198,14 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, frame: &mut eframe::Fram
     }
 }
 
+/// Whether the scroll area with this salt is moving right now, for instance
+/// because it is still coasting after a flick.
+fn is_scrolling(ui: &Ui, id_salt: Id) -> bool {
+    let id = ui.make_persistent_id(id_salt);
+    egui::scroll_area::State::load(ui.ctx(), id)
+        .is_some_and(|state| state.velocity() != egui::Vec2::ZERO)
+}
+
 pub(super) fn relay_scroll_list(
     app: &mut GossipUi,
     ui: &mut Ui,
@@ -206,11 +214,11 @@ pub(super) fn relay_scroll_list(
 ) {
     let scroll_size = ui.available_size_before_wrap();
     let is_editing = app.relays.edit.is_some();
-    let enable_scroll = !is_editing && !egui::ScrollArea::is_scrolling(ui, id_salt);
+    let enable_scroll = !is_editing && !is_scrolling(ui, id_salt);
 
     app.vert_scroll_area()
         .id_salt(id_salt)
-        .enable_scrolling(enable_scroll)
+        .scroll_source(crate::ui::user_scrolling(enable_scroll))
         .show(ui, |ui| {
             let mut pos_last_entry = ui.cursor().left_top();
             let mut has_edit_target = false;
@@ -338,7 +346,7 @@ pub(super) fn stop_entry_dialog(app: &mut GossipUi) {
 }
 
 pub(super) fn entry_dialog(ctx: &Context, app: &mut GossipUi) {
-    let dlg_size = vec2(ctx.screen_rect().width() * 0.66, 120.0);
+    let dlg_size = vec2(ctx.viewport_rect().width() * 0.66, 120.0);
 
     let response = widgets::modal_popup(ctx, dlg_size, dlg_size, true, |ui| {
         match app.relays.add_dialog_step {
@@ -471,7 +479,7 @@ fn entry_dialog_step2(ui: &mut Ui, app: &mut GossipUi) {
 pub(super) fn configure_list_btn(app: &mut GossipUi, ui: &mut Ui) {
     ui.add_enabled_ui(true, |ui| {
         let min_size = vec2(180.0, 20.0);
-        let max_size = vec2(180.0, ui.ctx().available_rect().height());
+        let max_size = vec2(180.0, ui.ctx().viewport_rect().height());
 
         let text = egui::RichText::new("=").size(13.0);
         let response = widgets::Button::secondary(&app.theme, text)

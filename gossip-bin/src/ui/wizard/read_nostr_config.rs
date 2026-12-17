@@ -87,7 +87,7 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, _frame: &mut eframe::Fra
             if !urls.is_empty() {
                 app.vert_scroll_area()
                 .max_width(f32::INFINITY)
-                .max_height(ctx.screen_rect().height() - 340.0)
+                .max_height(ctx.viewport_rect().height() - 340.0)
                 .show(ui, |ui| {
                     found = true;
                     ui.label("Good news: we found your profile!");
