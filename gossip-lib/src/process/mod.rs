@@ -221,6 +221,11 @@ pub async fn process_new_event(
     let mut rumor_event: Event;
     if event.kind == EventKind::GiftWrap {
         if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(event).await {
+            // The author may have deleted this message before it reached us.
+            if deleted_by_author(rumor.id, rumor.pubkey)? {
+                GLOBALS.db().delete_event(event.id, None)?;
+                return Ok(());
+            }
             rumor_event = rumor.into_event_with_bad_signature();
             rumor_event.id = event.id; // Lie so it's handled with the giftwrap's id
             event = &rumor_event;
@@ -398,6 +403,18 @@ fn process_feed_displayable_content(
     }
 
     Ok(())
+}
+
+/// Do we know of a deletion of the event with this id by its author?
+fn deleted_by_author(id: Id, author: nostr_types::PublicKey) -> Result<bool, Error> {
+    for (_id, relbyid) in GLOBALS.db().find_relationships_by_id(id)? {
+        if let RelationshipById::Deletes { by, reason: _ } = relbyid {
+            if by == author {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Process relationships of an event.

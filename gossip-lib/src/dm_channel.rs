@@ -134,7 +134,7 @@ pub struct DmChannelData {
 mod tests {
     use super::*;
     use crate::storage::{test_identity, test_storage};
-    use nostr_types::{Id, Identity, PreEvent, PrivateKey, Tag};
+    use nostr_types::{EventReference, Id, Identity, PreEvent, PrivateKey, Tag};
 
     /// A private message from `sender` to `partner`.
     fn message(sender: PublicKey, partner: PublicKey, created: i64) -> PreEvent {
@@ -274,5 +274,119 @@ mod tests {
             ),
             None
         );
+    }
+    #[tokio::test]
+    async fn a_private_message_is_removed_by_a_deletion_request() {
+        let storage = test_storage();
+        let me = test_identity();
+        let other = Identity::from_private_key(PrivateKey::generate(), "", 1).unwrap();
+        let other_pubkey = other.public_key().unwrap();
+        let now = Unixtime::now().0;
+
+        let written = message(other_pubkey, me, now - 60);
+        let wrap = other.giftwrap(written.clone(), me).await.unwrap();
+        let number = GLOBALS.identity.unwrap_giftwrap(&wrap).await.unwrap().id;
+        storage.write_event(&wrap, None).await.unwrap();
+
+        // The other side asks us to delete that message, inside a private message
+        let mut request = written;
+        request.created_at = Unixtime(now - 30);
+        request.kind = EventKind::EventDeletion;
+        request
+            .tags
+            .push(Tag::new(&["e", number.as_hex_string().as_str()]));
+        let request = other.giftwrap(request, me).await.unwrap();
+        crate::process::process_new_event(&request, None, None, false, false)
+            .await
+            .unwrap();
+
+        let channel = DmChannel::new(&[other_pubkey]);
+        let shown = storage.dm_events_at(&channel, Unixtime(now)).await.unwrap();
+        assert!(
+            !shown.contains(&request.id),
+            "a request to delete is not a message and is not shown"
+        );
+
+        // The next pass over the messages applies it
+        storage.dm_channels_at(Unixtime(now)).await.unwrap();
+        assert!(
+            !storage.has_event(wrap.id).unwrap(),
+            "the message is removed"
+        );
+        assert!(
+            !storage.has_event(request.id).unwrap(),
+            "the request is not kept"
+        );
+        assert!(storage
+            .dm_events_at(&channel, Unixtime(now))
+            .await
+            .unwrap()
+            .is_empty());
+
+        // The message does not come back when another relay delivers it again
+        let again = other
+            .giftwrap(message(other_pubkey, me, now - 60), me)
+            .await
+            .unwrap();
+        crate::process::process_new_event(&again, None, None, false, false)
+            .await
+            .unwrap();
+        assert!(!storage.has_event(again.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn deleting_our_private_message_tells_the_conversation() {
+        let _ = test_storage();
+        let me = test_identity();
+        let partner = PrivateKey::generate().public_key();
+        let now = Unixtime::now().0;
+
+        // the copy we keep of a message we sent
+        let wrap = own_message_with_lifetime(partner, now - 60, None).await;
+        let written = GLOBALS
+            .identity
+            .unwrap_giftwrap(&wrap)
+            .await
+            .unwrap()
+            .into_event_with_bad_signature();
+
+        let deletions = crate::post::prepare_private_message_deletion(me, &written)
+            .await
+            .unwrap();
+        assert_eq!(deletions.len(), 2, "one for the partner and one for us");
+
+        // Our copy names the message, and the conversation it belongs to
+        let ours = deletions
+            .iter()
+            .find(|(deletion, _)| deletion.is_tagged(&me))
+            .map(|(deletion, _)| deletion)
+            .unwrap();
+        let ours = GLOBALS
+            .identity
+            .unwrap_giftwrap(ours)
+            .await
+            .unwrap()
+            .into_event_with_bad_signature();
+        assert_eq!(ours.kind, EventKind::EventDeletion);
+        let (targets, _reason) = ours.deletes().unwrap();
+        assert_eq!(targets.len(), 1);
+        assert!(matches!(
+            targets[0],
+            EventReference::Id { id, .. } if id == written.id
+        ));
+        assert!(ours
+            .people()
+            .iter()
+            .any(|(pubkey, _, _)| *pubkey == partner));
+
+        // The other one is for the partner only. It is sealed for them, so we
+        // cannot read it back; we can only see who it is for.
+        let theirs = deletions
+            .iter()
+            .find(|(deletion, _)| deletion.is_tagged(&partner))
+            .map(|(deletion, _)| deletion)
+            .unwrap();
+        assert_eq!(theirs.kind, EventKind::GiftWrap);
+        assert!(GLOBALS.identity.unwrap_giftwrap(theirs).await.is_err());
     }
 }

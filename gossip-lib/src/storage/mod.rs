@@ -2678,6 +2678,7 @@ impl Storage {
         let mut map: HashMap<DmChannel, DmChannelData> = HashMap::new();
 
         let mut expired: Vec<Id> = Vec::new();
+        let mut deletions: Vec<(Id, Event)> = Vec::new();
 
         let unread = |author: PublicKey, id: Id| -> Result<usize, Error> {
             Ok(if author == my_pubkey {
@@ -2730,6 +2731,12 @@ impl Storage {
                 }
             } else if event.kind == EventKind::GiftWrap {
                 if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(event).await {
+                    // A request to delete messages is not a message. It is applied
+                    // below, which also removes it.
+                    if rumor.kind == EventKind::EventDeletion {
+                        deletions.push((event.id, rumor.into_event_with_bad_signature()));
+                        continue;
+                    }
                     let rumor_event = rumor.into_event_with_bad_signature();
                     // A gift wrap is signed with a random key. Who wrote the message is
                     // only known from the rumor inside it.
@@ -2763,7 +2770,10 @@ impl Storage {
             }
         }
 
-        self.forget_expired_private_messages(&expired)?;
+        for (wrap, request) in deletions {
+            self.apply_private_deletion(wrap, &request).await?;
+        }
+        self.delete_private_messages(&expired)?;
 
         let mut output: Vec<DmChannelData> = map.drain().map(|e| e.1).collect();
         output.sort_by(|a, b| {
@@ -2817,10 +2827,11 @@ impl Storage {
         let mut sortable: Vec<(Unixtime, Event)> = Vec::new();
         for e in output.into_iter() {
             if e.kind == EventKind::GiftWrap {
-                if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(&e).await {
-                    sortable.push((rumor.created_at, e))
-                } else {
-                    sortable.push((e.created_at, e))
+                match GLOBALS.identity.unwrap_giftwrap(&e).await {
+                    // A request to delete messages is not a message
+                    Ok(rumor) if rumor.kind == EventKind::EventDeletion => {}
+                    Ok(rumor) => sortable.push((rumor.created_at, e)),
+                    Err(_) => sortable.push((e.created_at, e)),
                 }
             } else {
                 sortable.push((e.created_at, e))
@@ -2832,21 +2843,83 @@ impl Storage {
         Ok(sortable.iter().map(|(_, e)| e.id).collect())
     }
 
-    /// Delete private messages whose time is up, and have an open conversation drop them.
-    fn forget_expired_private_messages(&self, expired: &[Id]) -> Result<(), Error> {
-        if expired.is_empty() {
+    /// Delete private messages, and have an open conversation drop them.
+    fn delete_private_messages(&self, ids: &[Id]) -> Result<(), Error> {
+        if ids.is_empty() {
             return Ok(());
         }
 
         let mut txn = self.get_write_txn()?;
-        for id in expired {
+        for id in ids {
             self.delete_event(*id, Some(&mut txn))?;
         }
         txn.commit()?;
 
-        GLOBALS.ui_invalidate_notes(expired);
+        GLOBALS.ui_invalidate_notes(ids);
         GLOBALS.feed.sync_recompute();
         Ok(())
+    }
+
+    /// Apply a request to delete private messages that arrived inside a private
+    /// message (NIP-17). It removes the messages of its author that it names. The
+    /// request itself is not a message, so it is removed as well.
+    pub(crate) async fn apply_private_deletion(
+        &self,
+        request_wrap: Id,
+        request: &Event,
+    ) -> Result<(), Error> {
+        let mut removed = vec![request_wrap];
+
+        if let Some((targets, _reason)) = request.deletes() {
+            // Only the author's own messages can be deleted. Those are the wraps
+            // whose inner message is the author's, and the number the request names
+            // is the number of that inner message.
+            for event in self.private_messages_of(request.pubkey)? {
+                if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(&event).await {
+                    let named = targets.iter().any(
+                        |target| matches!(target, EventReference::Id { id, .. } if *id == rumor.id),
+                    );
+                    if named {
+                        removed.push(event.id);
+                    }
+                }
+            }
+        }
+
+        self.delete_private_messages(&removed)
+    }
+
+    /// The stored private messages whose inner message is the author's.
+    ///
+    /// A gift wrap is signed with a throwaway key, so the author is only known
+    /// from the index and not from the stored event. That is why this does not go
+    /// through `find_events_by_filter`.
+    fn private_messages_of(&self, author: PublicKey) -> Result<Vec<Event>, Error> {
+        let txn = self.env.read_txn()?;
+
+        let iter = {
+            let start_key =
+                AkciKey::from_parts(author, EventKind::GiftWrap, Unixtime(i64::MAX), Id([0; 32]));
+            let end_key =
+                AkciKey::from_parts(author, EventKind::GiftWrap, Unixtime(0), Id([255; 32]));
+            let range = (
+                Bound::Included(start_key.as_slice()),
+                Bound::Excluded(end_key.as_slice()),
+            );
+            self.db_event_akci_index()?.range(&txn, &range)?
+        };
+
+        let mut output: Vec<Event> = Vec::new();
+        for result in iter {
+            let (keybytes, _) = result?;
+            let key = AkciKey::from_bytes(keybytes)?;
+            let (_, _, _, id) = key.into_parts()?;
+            if let Some(bytes) = self.db_events()?.get(&txn, id.as_slice())? {
+                output.push(Event::read_from_buffer(bytes)?);
+            }
+        }
+
+        Ok(output)
     }
 
     /// Rebuild all the event indices.

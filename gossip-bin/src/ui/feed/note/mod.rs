@@ -1558,8 +1558,14 @@ fn note_actions(
             let mut my_items: Vec<MoreMenuItem> = Vec::new();
 
             if note.deletions.is_empty() {
+                // A private message is deleted on the other side as well
+                let label = if note.encryption == EncryptionType::Giftwrap {
+                    "Delete for everyone"
+                } else {
+                    "Delete"
+                };
                 my_items.push(MoreMenuItem::Button(Box::new(MoreMenuButton::new(
-                    "Delete",
+                    label,
                     Box::new(|_, _| {
                         let _ = GLOBALS
                             .to_overlord

@@ -1568,6 +1568,18 @@ impl Overlord {
             }
         };
 
+        // One of our private messages is deleted on the other side as well. What is
+        // inside it is read here, before the deletion below removes our copy of it.
+        let private_message = match GLOBALS.db().read_event(id)? {
+            Some(event) if event.kind == EventKind::GiftWrap => {
+                match GLOBALS.identity.unwrap_giftwrap(&event).await {
+                    Ok(rumor) => Some(rumor.into_event_with_bad_signature()),
+                    Err(_) => None,
+                }
+            }
+            _ => None,
+        };
+
         let mut tags: Vec<Tag> = vec![ParsedTag::Event {
             id,
             recommended_relay_url: None,
@@ -1620,6 +1632,29 @@ impl Overlord {
                 },
             }],
         );
+
+        // The others in the conversation learn of the deletion through a request
+        // that is wrapped and addressed like the message was (NIP-17).
+        if let Some(message) = private_message {
+            let deletions =
+                crate::post::prepare_private_message_deletion(public_key, &message).await?;
+            for (event, _) in &deletions {
+                crate::process::process_new_event(event, None, None, false, false).await?;
+            }
+            for (event, relay_urls) in deletions {
+                manager::run_jobs_on_all_relays(
+                    relay_urls,
+                    vec![RelayJob {
+                        reason: RelayConnectionReason::PostEvent,
+                        payload: ToMinionPayload {
+                            job_id: rand::random::<u64>(),
+                            detail: ToMinionPayloadDetail::PostEvents(vec![event]),
+                        },
+                    }],
+                );
+            }
+            GLOBALS.feed.sync_recompute();
+        }
 
         Ok(())
     }
