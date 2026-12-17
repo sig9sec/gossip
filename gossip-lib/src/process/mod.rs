@@ -28,6 +28,16 @@ pub async fn process_new_event(
     // Now
     let now = Unixtime::now();
 
+    // An event can carry the time after which it should not exist any more (NIP-40).
+    // One that has reached that time is not kept. A private message gets that time
+    // from its sender.
+    if event
+        .expiration()
+        .is_some_and(|expiration| expiration <= now)
+    {
+        return Ok(());
+    }
+
     // Determine if this came in on global
     let global_feed = match subscription {
         Some(ref s) => s.contains("global_feed"),

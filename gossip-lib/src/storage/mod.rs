@@ -2647,6 +2647,15 @@ impl Storage {
 
     /// Get all the DM channels with associated data
     pub async fn dm_channels(&self) -> Result<Vec<DmChannelData>, Error> {
+        self.dm_channels_at(Unixtime::now()).await
+    }
+
+    /// [`Storage::dm_channels`] at a given time.
+    ///
+    /// A private message whose time is up (NIP-40 `expiration`) is deleted here. This
+    /// runs every second and reads every private message anyway, so there is no
+    /// cheaper place to notice.
+    pub(crate) async fn dm_channels_at(&self, now: Unixtime) -> Result<Vec<DmChannelData>, Error> {
         let my_pubkey = match GLOBALS.identity.public_key() {
             Some(pk) => pk,
             None => return Ok(Vec::new()),
@@ -2668,6 +2677,8 @@ impl Storage {
         // Map from channel to latest-message-time and unread-count
         let mut map: HashMap<DmChannel, DmChannelData> = HashMap::new();
 
+        let mut expired: Vec<Id> = Vec::new();
+
         let unread = |author: PublicKey, id: Id| -> Result<usize, Error> {
             Ok(if author == my_pubkey {
                 // Do not count self-authored messages as unread, irrespective of whether they are viewed
@@ -2678,6 +2689,14 @@ impl Storage {
         };
 
         for event in &events {
+            if event
+                .expiration()
+                .is_some_and(|expiration| expiration <= now)
+            {
+                expired.push(event.id);
+                continue;
+            }
+
             if event.kind == EventKind::EncryptedDirectMessage {
                 let unread = unread(event.pubkey, event.id)?;
                 let time = event.created_at;
@@ -2744,6 +2763,8 @@ impl Storage {
             }
         }
 
+        self.forget_expired_private_messages(&expired)?;
+
         let mut output: Vec<DmChannelData> = map.drain().map(|e| e.1).collect();
         output.sort_by(|a, b| {
             b.latest_message_created_at
@@ -2757,6 +2778,15 @@ impl Storage {
     ///
     /// Events will be in reverse time order
     pub async fn dm_events(&self, channel: &DmChannel) -> Result<Vec<Id>, Error> {
+        self.dm_events_at(channel, Unixtime::now()).await
+    }
+
+    /// [`Storage::dm_events`] at a given time
+    pub(crate) async fn dm_events_at(
+        &self,
+        channel: &DmChannel,
+        now: Unixtime,
+    ) -> Result<Vec<Id>, Error> {
         let my_pubkey = match GLOBALS.identity.public_key() {
             Some(pk) => pk,
             None => return Ok(Vec::new()),
@@ -2768,6 +2798,14 @@ impl Storage {
         let output1: Vec<Event> = self.find_events_by_filter(&filter, |_| true)?;
         let mut output: Vec<Event> = Vec::new();
         for event in output1.into_iter() {
+            // `dm_channels` deletes it within a second. It is not shown until then.
+            if event
+                .expiration()
+                .is_some_and(|expiration| expiration <= now)
+            {
+                continue;
+            }
+
             if let Some(event_dm_channel) = DmChannel::from_event(&event, Some(my_pubkey)).await {
                 if event_dm_channel == *channel {
                     output.push(event);
@@ -2792,6 +2830,23 @@ impl Storage {
         sortable.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
 
         Ok(sortable.iter().map(|(_, e)| e.id).collect())
+    }
+
+    /// Delete private messages whose time is up, and have an open conversation drop them.
+    fn forget_expired_private_messages(&self, expired: &[Id]) -> Result<(), Error> {
+        if expired.is_empty() {
+            return Ok(());
+        }
+
+        let mut txn = self.get_write_txn()?;
+        for id in expired {
+            self.delete_event(*id, Some(&mut txn))?;
+        }
+        txn.commit()?;
+
+        GLOBALS.ui_invalidate_notes(expired);
+        GLOBALS.feed.sync_recompute();
+        Ok(())
     }
 
     /// Rebuild all the event indices.

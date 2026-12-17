@@ -134,7 +134,7 @@ pub struct DmChannelData {
 mod tests {
     use super::*;
     use crate::storage::{test_identity, test_storage};
-    use nostr_types::{Identity, PreEvent, PrivateKey, Tag};
+    use nostr_types::{Id, Identity, PreEvent, PrivateKey, Tag};
 
     /// A private message from `sender` to `partner`.
     fn message(sender: PublicKey, partner: PublicKey, created: i64) -> PreEvent {
@@ -181,6 +181,98 @@ mod tests {
         assert_eq!(
             channels[0].unread_message_count, 1,
             "our own message must not count as unread"
+        );
+    }
+
+    /// A private message from us to `partner`, wrapped for us, with a lifetime
+    /// (NIP-40) or without one.
+    async fn own_message_with_lifetime(
+        partner: PublicKey,
+        created: i64,
+        expiration: Option<i64>,
+    ) -> Event {
+        let mut wrap = GLOBALS
+            .identity
+            .giftwrap(message(test_identity(), partner, created), test_identity())
+            .await
+            .unwrap();
+        if let Some(expiration) = expiration {
+            wrap.tags
+                .push(Tag::new(&["expiration", expiration.to_string().as_str()]));
+        }
+        wrap
+    }
+
+    #[tokio::test]
+    async fn a_private_message_past_its_lifetime_is_not_stored() {
+        let storage = test_storage();
+        let partner = PrivateKey::generate().public_key();
+        let now = Unixtime::now().0;
+
+        // The lifetime reaches far beyond any later point in time another test looks at.
+        let within = own_message_with_lifetime(partner, now - 60, Some(now + 7 * 86400)).await;
+        let past = own_message_with_lifetime(partner, now - 60, Some(now - 1)).await;
+        for wrap in [&within, &past] {
+            crate::process::process_new_event(wrap, None, None, false, false)
+                .await
+                .unwrap();
+        }
+
+        assert!(
+            storage.has_event(within.id).unwrap(),
+            "a message still within its lifetime is stored"
+        );
+        assert!(
+            !storage.has_event(past.id).unwrap(),
+            "a message past its lifetime is not stored"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_private_message_is_deleted_when_its_lifetime_passes() {
+        async fn messages(
+            storage: &crate::storage::Storage,
+            channel: &DmChannel,
+            time: i64,
+        ) -> Vec<Id> {
+            storage.dm_events_at(channel, Unixtime(time)).await.unwrap()
+        }
+        fn count(channels: &[DmChannelData], channel: &DmChannel) -> Option<usize> {
+            channels
+                .iter()
+                .find(|data| &data.dm_channel == channel)
+                .map(|data| data.message_count)
+        }
+
+        let storage = test_storage();
+        let partner = PrivateKey::generate().public_key();
+        let now = Unixtime::now().0;
+        let expiration = now + 3600;
+        let wrap = own_message_with_lifetime(partner, now - 60, Some(expiration)).await;
+        storage.write_event(&wrap, None).await.unwrap();
+        storage.index_unindexed_giftwraps().await.unwrap();
+        let channel = DmChannel::new(&[partner]);
+
+        // Within its lifetime the message is there
+        assert_eq!(messages(storage, &channel, now).await, vec![wrap.id]);
+        assert_eq!(
+            count(
+                &storage.dm_channels_at(Unixtime(now)).await.unwrap(),
+                &channel
+            ),
+            Some(1)
+        );
+
+        // From its time on it is not shown, and the next pass over the messages deletes it
+        assert!(messages(storage, &channel, expiration).await.is_empty());
+        storage.dm_channels_at(Unixtime(expiration)).await.unwrap();
+        assert!(!storage.has_event(wrap.id).unwrap());
+        assert_eq!(
+            count(
+                &storage.dm_channels_at(Unixtime(expiration)).await.unwrap(),
+                &channel
+            ),
+            None
         );
     }
 }

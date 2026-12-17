@@ -857,6 +857,20 @@ impl EventV3 {
         None
     }
 
+    /// If this event specifies the time after which it should not exist any more
+    /// (NIP-40), return that time
+    pub fn expiration(&self) -> Option<Unixtime> {
+        for tag in self.tags.iter() {
+            if tag.tagname() == "expiration" {
+                if let Ok(seconds) = tag.value().parse::<i64>() {
+                    return Some(Unixtime(seconds));
+                }
+            }
+        }
+
+        None
+    }
+
     /// If this event specifies a title, return that title string
     pub fn title(&self) -> Option<String> {
         for tag in self.tags.iter() {
@@ -1512,5 +1526,41 @@ mod test {
         } else {
             panic!("a tag reply not recognized");
         }
+    }
+
+    async fn signed_with_tags(signer: &KeySigner, tags: Vec<crate::types::Tag>) -> EventV3 {
+        signer
+            .sign_event(PreEventV3 {
+                pubkey: signer.public_key(),
+                created_at: Unixtime::mock(),
+                kind: EventKind::TextNote,
+                tags,
+                content: "Hello World!".to_string(),
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_expiration() {
+        let signer = KeySigner::from_private_key(PrivateKey::mock(), "", 1).unwrap();
+
+        let event = signed_with_tags(&signer, vec![]).await;
+        assert_eq!(event.expiration(), None);
+
+        let event = signed_with_tags(
+            &signer,
+            vec![crate::types::Tag::new(&["expiration", "1700000000"])],
+        )
+        .await;
+        assert_eq!(event.expiration(), Some(Unixtime(1_700_000_000)));
+
+        // A time that is not a number is not a time
+        let event = signed_with_tags(
+            &signer,
+            vec![crate::types::Tag::new(&["expiration", "soon"])],
+        )
+        .await;
+        assert_eq!(event.expiration(), None);
     }
 }
