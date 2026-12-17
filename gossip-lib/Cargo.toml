@@ -60,7 +60,7 @@ dirs = "7.0"
 encoding_rs = "0.8"
 futures = "0.3"
 futures-util = "0.3"
-heed = "0.23"
+heed = { version = "0.23", default-features = false }
 hex = "0.4"
 http = "1.1"
 image = { workspace = true }
