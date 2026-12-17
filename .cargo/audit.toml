@@ -35,11 +35,6 @@ ignore = [
     # so far.
     # Obsolete once console-subscriber does without it.
     "RUSTSEC-2026-0542",
-    # chrono and the timer crate that wraps it only serve the vendored copy of
-    # the video player, which is compiled only with the optional video-ffmpeg
-    # feature.
-    # Obsolete once that copy does without them.
-    "RUSTSEC-2026-0543",
     # paste is used by two crates under the pinned egui 0.31 fork that are built
     # only on other platforms: accesskit_windows on Windows and metal on macOS.
     # Our own code uses pastey.

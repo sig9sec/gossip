@@ -59,3 +59,5 @@ Local changes relative to that revision:
   The video scaler is built for each frame instead of being kept in the streamer,
   because the new binding does not let it move between threads.
 - Depend on `ringbuf` 0.5.3 or newer (RUSTSEC-2026-0293).
+- Replace the `timer` and `chrono` crates (both unmaintained) with a small
+  thread-based repeater and `std::time`.

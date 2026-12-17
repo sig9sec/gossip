@@ -4,7 +4,6 @@
 //!
 extern crate ffmpeg_the_third as ffmpeg;
 use anyhow::Result;
-use chrono::{DateTime, Duration, Utc};
 use egui::{
     vec2, Align2, Color32, ColorImage, CornerRadius, FontId, Image, Rect, Response, Sense,
     TextureHandle, TextureOptions, Ui,
@@ -22,24 +21,57 @@ use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::wrap::caching::Caching;
 use ringbuf::HeapRb;
 use sdl2::audio::{self, AudioCallback, AudioFormat, AudioSpecDesired};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
-use timer::{Guard, Timer};
 
 #[cfg(feature = "from_bytes")]
 use std::io::Write;
 #[cfg(feature = "from_bytes")]
 use tempfile::NamedTempFile;
 
-fn format_duration(dur: Duration) -> String {
-    let dt = match DateTime::<Utc>::from(UNIX_EPOCH).checked_add_signed(dur) {
-        Some(dt) => dt,
-        None => return "!!:!!:!!".to_string(),
-    };
-    if dt.format("%H").to_string().parse::<i64>().unwrap() > 0 {
-        dt.format("%H:%M:%S").to_string()
+fn format_duration(dur: std::time::Duration) -> String {
+    let seconds = dur.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, (seconds % 3600) / 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours:02}:{minutes:02}:{seconds:02}")
     } else {
-        dt.format("%M:%S").to_string()
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+/// Calls a function over and over on a thread of its own, waiting `interval`
+/// between calls. The thread ends soon after the `Repeater` is dropped.
+struct Repeater {
+    stop: Arc<AtomicBool>,
+}
+
+impl Repeater {
+    fn spawn(interval: std::time::Duration, mut f: impl FnMut() + Send + 'static) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_in_thread = Arc::clone(&stop);
+        // Dropping the returned handle detaches the thread. It ends on its own
+        // once `stop` is set.
+        std::thread::spawn(move || {
+            while !stop_in_thread.load(Ordering::Relaxed) {
+                f();
+                if interval.is_zero() {
+                    // No interval means "as often as possible". Yield, so that
+                    // other threads still get their turn.
+                    std::thread::yield_now();
+                } else {
+                    std::thread::sleep(interval);
+                }
+            }
+        });
+        Self { stop }
+    }
+}
+
+impl Drop for Repeater {
+    fn drop(&mut self) {
+        // The thread may be sleeping for up to one interval. It is not waited
+        // for, so that stopping a player never blocks.
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -68,10 +100,8 @@ pub struct Player {
     pub height: u32,
     /// The width of the video stream.
     pub width: u32,
-    frame_timer: Timer,
-    audio_timer: Timer,
-    audio_thread: Option<Guard>,
-    frame_thread: Option<Guard>,
+    audio_thread: Option<Repeater>,
+    frame_thread: Option<Repeater>,
     ctx_ref: egui::Context,
     /// Should the stream loop if it finishes?
     pub looping: bool,
@@ -196,8 +226,12 @@ impl Player {
     pub fn duration_text(&mut self) -> String {
         format!(
             "{} / {}",
-            format_duration(Duration::milliseconds(self.video_elapsed_ms.get())),
-            format_duration(Duration::milliseconds(self.duration_ms))
+            format_duration(std::time::Duration::from_millis(
+                self.video_elapsed_ms.get().max(0) as u64,
+            )),
+            format_duration(std::time::Duration::from_millis(
+                self.duration_ms.max(0) as u64
+            ))
         )
     }
     fn reset(&mut self, start_playing: bool) {
@@ -229,28 +263,25 @@ impl Player {
         let texture_options = self.texture_options.clone();
         let ctx = self.ctx_ref.clone();
         let stream_decoder = Arc::clone(&self.video_streamer);
-        let wait_duration = Duration::milliseconds((1000. / self.framerate) as i64);
+        // One tick per video frame.
+        let wait_duration = std::time::Duration::from_secs_f32(1.0 / self.framerate as f32);
         let duration_ms = self.duration_ms;
-        let frame_timer_guard = self.frame_timer.schedule_repeating(wait_duration, move || {
+        self.frame_thread = Some(Repeater::spawn(wait_duration, move || {
             ctx.request_repaint();
             stream_decoder
                 .lock()
                 .process_state(duration_ms, true, |frame| {
                     texture_handle.set(frame, texture_options)
                 });
-        });
-        self.frame_thread = Some(frame_timer_guard);
+        }));
 
         if let Some(audio_decoder) = self.audio_streamer.as_ref() {
             let audio_decoder = Arc::clone(&audio_decoder);
-            let audio_timer_guard =
-                self.audio_timer
-                    .schedule_repeating(Duration::zero(), move || {
-                        audio_decoder
-                            .lock()
-                            .process_state(duration_ms, false, |_| {});
-                    });
-            self.audio_thread = Some(audio_timer_guard);
+            self.audio_thread = Some(Repeater::spawn(std::time::Duration::ZERO, move || {
+                audio_decoder
+                    .lock()
+                    .process_state(duration_ms, false, |_| {});
+            }));
         }
     }
     /// Start the stream.
@@ -687,8 +718,6 @@ impl Player {
             video_streamer: Arc::new(Mutex::new(stream_decoder)),
             texture_options,
             framerate,
-            frame_timer: Timer::new(),
-            audio_timer: Timer::new(),
             preseek_player_state: None,
             frame_thread: None,
             audio_thread: None,
