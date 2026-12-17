@@ -29,7 +29,9 @@ impl Seen {
         self.state.is_pending(id) || gossip_lib::seen::is_viewed(id).unwrap_or(false)
     }
 
-    pub(super) fn mark_hovered(&mut self, id: Id) {
+    /// Mark a note as read. The pointer passed over it, or it was shown in an
+    /// open conversation.
+    pub(super) fn mark_read(&mut self, id: Id) {
         if self.state.is_pending(id) || self.state.is_failed(id) {
             return;
         }

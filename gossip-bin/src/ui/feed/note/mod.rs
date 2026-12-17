@@ -175,7 +175,7 @@ pub fn render_note(
                     .hovered()
                 && !app.is_scrolling()
             {
-                app.seen.mark_hovered(id);
+                app.seen.mark_read(id);
             }
 
             // Record if the rendered note was visible
@@ -261,11 +261,24 @@ pub fn render_dm_note(app: &mut GossipUi, ui: &mut Ui, feed_note_params: FeedNot
                         );
                     });
 
-            if !viewed && inner_response.response.hovered() && !app.is_scrolling() {
-                app.seen.mark_hovered(id);
+            // Reading a conversation marks its messages as read
+            if !viewed
+                && shown_and_still(
+                    inner_response.response.rect,
+                    ui.clip_rect(),
+                    app.is_scrolling(),
+                )
+            {
+                app.seen.mark_read(id);
             }
         }
     }
+}
+
+/// Whether a message that is shown counts as read: it has to be entirely on
+/// screen, and the conversation must not be scrolling.
+fn shown_and_still(message: Rect, visible: Rect, is_scrolling: bool) -> bool {
+    !is_scrolling && visible.contains_rect(message)
 }
 
 // FIXME, create some way to limit the arguments here.
@@ -1984,5 +1997,27 @@ fn person_lookup(pubkey: nostr_types::PublicKey) -> Person {
     match PersonTable::read_record(pubkey, None) {
         Ok(Some(person)) => person,
         _ => Person::new(pubkey),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_counts_as_read_when_it_is_on_screen() {
+        let visible = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 600.0));
+        let on_screen = Rect::from_min_max(egui::pos2(0.0, 100.0), egui::pos2(400.0, 160.0));
+        let above = Rect::from_min_max(egui::pos2(0.0, -30.0), egui::pos2(400.0, 30.0));
+        let below = Rect::from_min_max(egui::pos2(0.0, 570.0), egui::pos2(400.0, 630.0));
+
+        assert!(shown_and_still(on_screen, visible, false));
+
+        // A message that is only partly on screen is not read yet
+        assert!(!shown_and_still(above, visible, false));
+        assert!(!shown_and_still(below, visible, false));
+
+        // While scrolling, nothing counts as read
+        assert!(!shown_and_still(on_screen, visible, true));
     }
 }
