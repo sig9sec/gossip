@@ -53,3 +53,8 @@ Local changes relative to that revision:
 - Use the SDL2 installed on the system, as the install instructions of gossip
   describe, instead of compiling the sources bundled in the `sdl2` crate.
 - Drop the example, which brought its own workspace.
+- Depend on `ffmpeg-the-third` 6, which supports FFmpeg 5.1 to 9.0, instead of
+  the `ffmpeg-next` fork pinned by that revision. That fork still includes a header
+  that FFmpeg 8 removed, so it cannot generate its bindings against current FFmpeg.
+  The video scaler is built for each frame instead of being kept in the streamer,
+  because the new binding does not let it move between threads.

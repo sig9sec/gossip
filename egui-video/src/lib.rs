@@ -2,11 +2,11 @@
 //! egui-video
 //! video playback library for [`egui`]
 //!
-extern crate ffmpeg_next as ffmpeg;
+extern crate ffmpeg_the_third as ffmpeg;
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use egui::{
-    vec2, Align2, Color32, ColorImage, FontId, Image, Rect, Response, Rounding, Sense,
+    vec2, Align2, Color32, ColorImage, CornerRadius, FontId, Image, Rect, Response, Sense,
     TextureHandle, TextureOptions, Ui,
 };
 use ffmpeg::ffi::AV_TIME_BASE;
@@ -112,7 +112,8 @@ pub struct VideoStreamer {
     input_context: Input,
     video_elapsed_ms: Cache<i64>,
     _audio_elapsed_ms: Cache<i64>,
-    scaler: software::scaling::Context,
+    scaled_width: u32,
+    scaled_height: u32,
 }
 
 /// Streams audio.
@@ -456,7 +457,7 @@ impl Player {
 
             let mut shadow_rect = playback_response.rect;
             shadow_rect.set_top(shadow_rect.bottom() - seekbar_offset - 10.);
-            let shadow_mesh = shadow.as_shape(shadow_rect, Rounding::ZERO);
+            let shadow_mesh = shadow.as_shape(shadow_rect, CornerRadius::ZERO);
 
             let fullseekbar_color = Color32::GRAY.linear_multiply(seekbar_anim_frac);
             let seekbar_color = Color32::WHITE.linear_multiply(seekbar_anim_frac);
@@ -465,11 +466,11 @@ impl Player {
 
             ui.painter().rect_filled(
                 fullseekbar_rect,
-                Rounding::ZERO,
+                CornerRadius::ZERO,
                 fullseekbar_color.linear_multiply(0.5),
             );
             ui.painter()
-                .rect_filled(seekbar_rect, Rounding::ZERO, seekbar_color);
+                .rect_filled(seekbar_rect, CornerRadius::ZERO, seekbar_color);
             ui.painter().text(
                 pause_icon_pos,
                 Align2::LEFT_BOTTOM,
@@ -552,12 +553,12 @@ impl Player {
 
                 ui.painter().rect_filled(
                     sound_slider_rect,
-                    Rounding::same(5),
+                    CornerRadius::same(5),
                     sound_slider_bg_color,
                 );
 
                 ui.painter()
-                    .rect_filled(sound_bar_rect, Rounding::same(5), sound_bar_color);
+                    .rect_filled(sound_bar_rect, CornerRadius::same(5), sound_bar_color);
                 let sound_slider_resp = ui.interact(
                     sound_slider_rect,
                     playback_response.id.with("sound_slider_sense"),
@@ -607,9 +608,9 @@ impl Player {
             let audio_sample_buffer =
                 SharedRb::<f32, Vec<_>>::new(audio_device.spec().size as usize);
             let (audio_sample_producer, audio_sample_consumer) = audio_sample_buffer.split();
-            let audio_resampler = ffmpeg::software::resampling::context::Context::get(
+            let audio_resampler = ffmpeg::software::resampling::context::Context::get2(
                 audio_decoder.format(),
-                audio_decoder.channel_layout(),
+                audio_decoder.ch_layout(),
                 audio_decoder.rate(),
                 audio_device.spec().format.to_sample(),
                 ChannelLayout::STEREO,
@@ -668,16 +669,6 @@ impl Player {
         } else {
             video_decoder.height()
         };
-        let frame_scaler = software::scaling::Context::get(
-            video_decoder.format(),
-            video_decoder.width(),
-            video_decoder.height(),
-            Pixel::RGB24,
-            width,
-            height,
-            software::scaling::flag::Flags::BILINEAR,
-        )?;
-
         let duration_ms = timestamp_to_millisec(input_context.duration(), AV_TIME_BASE_RATIONAL); // in sec
         let stream_decoder = VideoStreamer {
             video_decoder,
@@ -686,7 +677,8 @@ impl Player {
             video_elapsed_ms: video_elapsed_ms.clone(),
             input_context,
             player_state: player_state.clone(),
-            scaler: frame_scaler,
+            scaled_width: width,
+            scaled_height: height,
         };
         let texture_options = TextureOptions::LINEAR;
         let texture_handle = ctx.load_texture("vidstream", ColorImage::example(), texture_options);
@@ -827,7 +819,8 @@ pub trait Streamer {
     }
     /// Recieve the next packet of the stream.
     fn recieve_next_packet(&mut self) -> Result<()> {
-        if let Some((stream, packet)) = self.input_context().packets().next() {
+        if let Some(packet) = self.input_context().packets().next() {
+            let (stream, packet) = packet?;
             let time_base = stream.time_base();
             if stream.index() == self.stream_index() {
                 self.decoder().send_packet(&packet)?;
@@ -904,7 +897,18 @@ impl Streamer for VideoStreamer {
     }
     fn process_frame(&mut self, frame: Self::Frame) -> Result<Self::ProcessedFrame> {
         let mut rgb_frame = Video::empty();
-        self.scaler.run(&frame, &mut rgb_frame)?;
+        // The scaler is built here, from the frame itself, so that none is kept
+        // across threads. Its type is not safe to send between them.
+        let mut scaler = software::scaling::Context::get(
+            frame.format(),
+            frame.width(),
+            frame.height(),
+            Pixel::RGB24,
+            self.scaled_width,
+            self.scaled_height,
+            software::scaling::flag::Flags::BILINEAR,
+        )?;
+        scaler.run(&frame, &mut rgb_frame)?;
 
         let image = video_frame_to_image(rgb_frame);
         Ok(image)
@@ -1023,14 +1027,17 @@ fn packed<T: ffmpeg::frame::audio::Sample>(frame: &ffmpeg::frame::Audio) -> &[T]
         panic!("data is not packed");
     }
 
-    if !<T as ffmpeg::frame::audio::Sample>::is_valid(frame.format(), frame.channels()) {
+    if !<T as ffmpeg::frame::audio::Sample>::is_valid(
+        frame.format(),
+        frame.ch_layout().channels() as u16,
+    ) {
         panic!("unsupported type");
     }
 
     unsafe {
         std::slice::from_raw_parts(
             (*frame.as_ptr()).data[0] as *const T,
-            frame.samples() * frame.channels() as usize,
+            frame.samples() * frame.ch_layout().channels() as usize,
         )
     }
 }
