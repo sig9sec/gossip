@@ -50,7 +50,7 @@ Most dependencies are probably already installed in your base operating system. 
 - pkg-config (debian: "pkg-config")
 - openssl (debian: "libssl-dev") (this is only needed if not compiling with feature "rustls-tls")
 - fontconfig (debian: "libfontconfig1-dev")
-- ffmpeg support (debian: libavutil-dev libavformat-dev libavfilter-dev libavdevice-dev libxext-dev libclang-dev)  (this is only needed if compiling with feature "video-ffmpeg")
+- ffmpeg support (debian: libavutil-dev libavformat-dev libavfilter-dev libavdevice-dev libxext-dev libclang-dev libsdl2-dev)  (this is only needed if compiling with feature "video-ffmpeg")
 
 #### macOS
 
