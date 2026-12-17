@@ -1113,37 +1113,49 @@ impl GossipUi {
                 ui.visuals_mut().widgets.active.fg_stroke.color =
                     self.theme.navigation_text_active_color();
 
-                ui.add_space(4.0);
-                self.add_back_button(ui, ctx);
+                // The post button stays at the bottom of the panel, and the navigation
+                // above it scrolls when it is taller than the space left, as it is with
+                // the interface zoomed in.
+                egui::TopBottomPanel::bottom("navigation-footer")
+                    .frame(egui::Frame::NONE)
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| {
+                        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                            ui.add_space(6.0);
+                            self.add_unlock_or_post(ui);
+                            ui.add_space(6.0);
+                            self.add_debug_area(ui);
+                        });
+                    });
 
-                ui.add_space(4.0);
-                ui.separator();
-                ui.add_space(4.0);
+                self.vert_scroll_area()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.add_space(4.0);
+                        self.add_back_button(ui, ctx);
 
-                self.add_feeds_submenu(ui, ctx);
-                self.add_global_feed(ui, ctx);
-                self.add_personal_notes(ui, ctx);
-                self.add_private_chats(ui, ctx);
-                self.add_search_submenu(ui, ctx);
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(4.0);
 
-                ui.add_space(10.0);
+                        self.add_feeds_submenu(ui, ctx);
+                        self.add_global_feed(ui, ctx);
+                        self.add_personal_notes(ui, ctx);
+                        self.add_private_chats(ui, ctx);
+                        self.add_search_submenu(ui, ctx);
 
-                self.add_people_lists(ui, ctx);
-                self.add_relays_submenu(ui, ctx);
-                self.add_account_submenu(ui, ctx);
-                self.add_handlers(ui, ctx);
-                self.add_settings(ui, ctx);
-                self.add_help_submenu(ui, ctx);
+                        ui.add_space(10.0);
 
-                #[cfg(debug_assertions)]
-                self.add_theme_test(ui, ctx);
+                        self.add_people_lists(ui, ctx);
+                        self.add_relays_submenu(ui, ctx);
+                        self.add_account_submenu(ui, ctx);
+                        self.add_handlers(ui, ctx);
+                        self.add_settings(ui, ctx);
+                        self.add_help_submenu(ui, ctx);
 
-                ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                    ui.add_space(6.0);
-                    self.add_unlock_or_post(ui);
-                    ui.add_space(6.0);
-                    self.add_debug_area(ui);
-                });
+                        #[cfg(debug_assertions)]
+                        self.add_theme_test(ui, ctx);
+                    });
             });
     }
 
