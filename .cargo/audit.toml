@@ -16,12 +16,6 @@ ignore = [
     # zbus 4 in through its accessibility support.
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
-    # ringbuf 0.3 is only compiled with the optional video-ffmpeg feature,
-    # through the vendored copy of the video player. The bug needs an element
-    # whose Drop panics while a stream is skipped or cleared.
-    # Obsolete once that copy uses a newer ringbuf.
-    "RUSTSEC-2026-0293",
-
     # zbus_names, zvariant and zvariant_derive are what zbus 4 is built from, and
     # zbus is needed by the accessibility support of the pinned egui 0.31 fork
     # (accesskit and atspi). The three were merged into zbus 6, and no release of

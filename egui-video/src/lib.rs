@@ -18,7 +18,9 @@ use ffmpeg::util::frame::video::Video;
 use ffmpeg::{rescale, Rational, Rescale};
 use ffmpeg::{software, ChannelLayout};
 use parking_lot::Mutex;
-use ringbuf::SharedRb;
+use ringbuf::traits::{Consumer, Observer, Producer, Split};
+use ringbuf::wrap::caching::Caching;
+use ringbuf::HeapRb;
 use sdl2::audio::{self, AudioCallback, AudioFormat, AudioSpecDesired};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -44,10 +46,8 @@ fn format_duration(dur: Duration) -> String {
 /// The playback device. Needs to be initialized (and kept alive!) for use by a [`Player`].
 pub type AudioDevice = audio::AudioDevice<AudioDeviceCallback>;
 
-type AudioSampleProducer =
-    ringbuf::Producer<f32, Arc<ringbuf::SharedRb<f32, Vec<std::mem::MaybeUninit<f32>>>>>;
-type AudioSampleConsumer =
-    ringbuf::Consumer<f32, Arc<ringbuf::SharedRb<f32, Vec<std::mem::MaybeUninit<f32>>>>>;
+type AudioSampleProducer = Caching<Arc<HeapRb<f32>>, true, false>;
+type AudioSampleConsumer = Caching<Arc<HeapRb<f32>>, false, true>;
 
 /// The [`Player`] processes and controls streams of video/audio. This is what you use to show a video file.
 /// Initialize once, and use the [`Player::ui`] or [`Player::ui_at()`] functions to show the playback.
@@ -605,8 +605,7 @@ impl Player {
             let audio_context =
                 ffmpeg::codec::context::Context::from_parameters(audio_stream.parameters())?;
             let audio_decoder = audio_context.decoder().audio()?;
-            let audio_sample_buffer =
-                SharedRb::<f32, Vec<_>>::new(audio_device.spec().size as usize);
+            let audio_sample_buffer = HeapRb::<f32>::new(audio_device.spec().size as usize);
             let (audio_sample_producer, audio_sample_consumer) = audio_sample_buffer.split();
             let audio_resampler = ffmpeg::software::resampling::context::Context::get2(
                 audio_decoder.format(),
@@ -946,7 +945,7 @@ impl Streamer for AudioStreamer {
         } else {
             resampled_frame.plane(0)
         };
-        while self.audio_sample_producer.free_len() < audio_samples.len() {
+        while self.audio_sample_producer.vacant_len() < audio_samples.len() {
             // std::thread::sleep(std::time::Duration::from_millis(10));
         }
         self.audio_sample_producer.push_slice(audio_samples);
@@ -999,7 +998,7 @@ impl AudioCallback for AudioDeviceCallback {
             *x = self
                 .sample_streams
                 .iter_mut()
-                .map(|s| s.sample_consumer.pop().unwrap_or(0.) * s.audio_volume.get())
+                .map(|s| s.sample_consumer.try_pop().unwrap_or(0.) * s.audio_volume.get())
                 .sum()
         }
     }
