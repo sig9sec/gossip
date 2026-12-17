@@ -260,7 +260,7 @@ impl Player {
     }
     fn spawn_timers(&mut self) {
         let mut texture_handle = self.texture_handle.clone();
-        let texture_options = self.texture_options.clone();
+        let texture_options = self.texture_options;
         let ctx = self.ctx_ref.clone();
         let stream_decoder = Arc::clone(&self.video_streamer);
         // One tick per video frame.
@@ -276,7 +276,7 @@ impl Player {
         }));
 
         if let Some(audio_decoder) = self.audio_streamer.as_ref() {
-            let audio_decoder = Arc::clone(&audio_decoder);
+            let audio_decoder = Arc::clone(audio_decoder);
             self.audio_thread = Some(Repeater::spawn(std::time::Duration::ZERO, move || {
                 audio_decoder
                     .lock()
@@ -468,8 +468,10 @@ impl Player {
             } else {
                 "🔇"
             };
-            let mut icon_font_id = FontId::default();
-            icon_font_id.size = 16.;
+            let icon_font_id = FontId {
+                size: 16.,
+                ..Default::default()
+            };
 
             let text_y_offset = -7.;
             let sound_icon_offset = vec2(-5., text_y_offset);
@@ -480,8 +482,10 @@ impl Player {
 
             let duration_text_offset = vec2(25., text_y_offset);
             let duration_text_pos = fullseekbar_rect.left_top() + duration_text_offset;
-            let mut duration_text_font_id = FontId::default();
-            duration_text_font_id.size = 14.;
+            let duration_text_font_id = FontId {
+                size: 14.,
+                ..Default::default()
+            };
 
             let mut shadow = ui.style().visuals.popup_shadow;
             shadow.color = shadow.color.linear_multiply(seekbar_anim_frac);
@@ -602,8 +606,7 @@ impl Player {
                         let sound_frac = 1.
                             - ((hover_pos - sound_slider_rect.left_top()).y
                                 / sound_slider_rect.height())
-                            .max(0.)
-                            .min(1.);
+                            .clamp(0., 1.);
                         self.audio_volume.set(sound_frac * self.max_audio_volume);
                     }
                 }
@@ -672,7 +675,7 @@ impl Player {
 
     /// Create a new [`Player`].
     pub fn new(ctx: &egui::Context, input_path: &String) -> Result<Self> {
-        let input_context = input(&input_path)?;
+        let input_context = input(input_path)?;
         let video_stream = input_context
             .streams()
             .best(Type::Video)
@@ -814,9 +817,8 @@ pub trait Streamer {
 
                     // frame preview
                     if seek_preview {
-                        match self.recieve_next_packet_until_frame() {
-                            Ok(frame) => apply_processed_frame(frame),
-                            _ => (),
+                        if let Ok(frame) = self.recieve_next_packet_until_frame() {
+                            apply_processed_frame(frame)
                         }
                     }
                 }
@@ -893,9 +895,7 @@ pub trait Streamer {
     fn recieve_next_frame(&mut self) -> Result<Self::ProcessedFrame> {
         match self.decode_frame() {
             Ok(decoded_frame) => self.process_frame(decoded_frame),
-            Err(e) => {
-                return Err(e.into());
-            }
+            Err(e) => Err(e),
         }
     }
 }
