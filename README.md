@@ -19,6 +19,7 @@ Gossip was written by Mike Dilger and the contributors of <https://github.com/mi
 - **Dependencies kept current**: the TLS backend is chosen by build feature and the choice is honored. The database layer, the HTTP client and the crypto libraries were updated. Unmaintained crates were replaced where the code allowed it, and those that have to stay are listed with the reason in `.cargo/audit.toml`. Continuous integration lints every TLS flavor and audits the dependencies.
 - **Private messages**: a message disappears when the lifetime its sender gave it has passed, a message can be deleted for everyone in the conversation, reading a conversation marks its messages as read, and our own messages no longer count as unread.
 - **Interface fixes**: the navigation and long menus scroll instead of running off the window, a note's reactions stay inside the note, status messages no longer overlap the offline switch, and the relay lists are sorted and filtered from their menu.
+- **On a current egui**: the user interface runs on egui 0.38 instead of a pinned fork of 0.31, and the video player is kept as a copy of egui-video 0.9.0 that is adapted to it.
 
 This fork publishes no prebuilt packages, so build it from source as described in the installation guide. Issues and pull requests for this fork go to <https://github.com/sig9sec/gossip/issues>.
 
