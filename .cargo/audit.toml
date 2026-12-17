@@ -4,8 +4,9 @@
 # A comment also says what would make the entry obsolete. Remove the entry
 # when that happens, so that the list does not outlive its reasons.
 #
-# Warnings about unmaintained crates do not fail the audit. They are listed in
-# the output for whoever wants to work on them.
+# Warnings about unmaintained crates do not fail the audit either. The ones that
+# have been assessed are in the list as well, each with what keeps the crate and
+# what would set it free, so that the output shows only what is new.
 
 [advisories]
 ignore = [
@@ -20,4 +21,33 @@ ignore = [
     # Drop panics while a stream is skipped or cleared.
     # Obsolete once egui-video is replaced by a release on a current egui.
     "RUSTSEC-2026-0293",
+
+    # zbus_names, zvariant and zvariant_derive are what zbus 4 is built from, and
+    # zbus is needed by the accessibility support of the pinned egui 0.31 fork
+    # (accesskit and atspi). The three were merged into zbus 6, and no release of
+    # accesskit or atspi uses zbus 6 yet.
+    # Obsolete once they do, together with or after the egui fork being replaced.
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+    # ttf-parser parses the fonts of two things we do not maintain: the text
+    # renderer of the pinned egui 0.31 fork, and the Wayland window frame that
+    # winit draws with sctk-adwaita. Its successor is skrifa.
+    # Obsolete once egui is replaced and the window integration moves to
+    # winit 0.31, which no longer ships that frame.
+    "RUSTSEC-2026-0192",
+    # humantime formats durations in the tokio console diagnostics, which are
+    # wanted. Its only dependent, console-subscriber, needs it in every release
+    # so far.
+    # Obsolete once console-subscriber does without it.
+    "RUSTSEC-2026-0542",
+    # chrono and the timer crate that wraps it only serve the pinned egui-video
+    # fork, which is compiled only with the optional video-ffmpeg feature.
+    # Obsolete once egui-video is replaced by a copy that does without them.
+    "RUSTSEC-2026-0543",
+    # paste is used by two crates under the pinned egui 0.31 fork that are built
+    # only on other platforms: accesskit_windows on Windows and metal on macOS.
+    # Our own code uses pastey.
+    # Obsolete once the egui fork is replaced.
+    "RUSTSEC-2024-0436",
 ]
