@@ -1,48 +1,25 @@
 use crate::error::Error;
 use crate::storage::types::PersonRelay2;
 use crate::storage::{RawDatabase, Storage, MAX_LMDB_KEY};
-use heed::types::Bytes;
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use nostr_types::{PublicKey, RelayUrl};
 use speedy::{Readable, Writable};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // PublicKey:Url -> PersonRelay2
 //   key: key!(pubkey.as_bytes + url.as_str().as_bytes)
 //   val: person_relay.write_to_vec) | PersonRelay::read_from_buffer(bytes)
 
-static PERSON_RELAYS2_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut PERSON_RELAYS2_DB: Option<RawDatabase> = None;
+static PERSON_RELAYS2_DB: OnceLock<RawDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_person_relays2(&self) -> Result<RawDatabase, Error> {
-        unsafe {
-            if let Some(db) = PERSON_RELAYS2_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = PERSON_RELAYS2_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = PERSON_RELAYS2_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Bytes>()
-                    // no .flags needed
-                    .name("person_relays2")
-                    .create(&mut txn)?;
-                txn.commit()?;
-                PERSON_RELAYS2_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(
+            &PERSON_RELAYS2_DB,
+            Some("person_relays2"),
+            DatabaseFlags::empty(),
+        )
     }
 
     pub(crate) fn get_person_relays2_size(&self) -> Result<usize, Error> {

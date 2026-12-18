@@ -18,11 +18,90 @@ pub(crate) fn test_storage() -> &'static Storage {
     use std::sync::OnceLock;
 
     // Table handles are process-global, so storage tests share one isolated environment.
-    static DIR: OnceLock<tempdir::TempDir> = OnceLock::new();
-    let dir = DIR.get_or_init(|| tempdir::TempDir::new("gossip-storage-tests").unwrap());
-    GLOBALS
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        tempfile::Builder::new()
+            .prefix("gossip-storage-tests")
+            .tempdir()
+            .unwrap()
+    });
+    let storage = GLOBALS
         .storage
-        .get_or_init(|| Storage::new(dir.path(), true).unwrap())
+        .get_or_init(|| Storage::new(dir.path(), true).unwrap());
+
+    // As at startup, every table is opened before a test takes a transaction.
+    // Tests run in parallel and share the tables.
+    storage.open_tables().unwrap();
+
+    storage
+}
+
+/// The identity the tests share, with its key unlocked.
+///
+/// Tests run in parallel in one process and there is one global identity, so a test must not
+/// install a key of its own: another test could read that key in between.
+#[cfg(test)]
+pub(crate) fn test_identity() -> PublicKey {
+    use std::sync::OnceLock;
+
+    static PUBLIC_KEY: OnceLock<PublicKey> = OnceLock::new();
+    *PUBLIC_KEY.get_or_init(|| {
+        let private_key = nostr_types::PrivateKey::generate();
+        let public_key = private_key.public_key();
+        GLOBALS
+            .identity
+            .set_private_key(private_key, "")
+            .expect("the test identity unlocks");
+        public_key
+    })
+}
+
+#[cfg(test)]
+mod open_tables_tests {
+    /// Every table has to be opened by `Storage::open_tables` before any
+    /// transaction is taken, see the documentation there. A table that is added
+    /// without being listed there is caught here.
+    #[test]
+    fn every_table_is_opened_at_startup() {
+        use regex::Regex;
+        use std::fs;
+
+        let accessor = Regex::new(r"fn (db_[a-z0-9_]+)\(&self\)").unwrap();
+        let record_table = Regex::new(r"impl Table for (\w+)").unwrap();
+        let opener = include_str!("mod.rs");
+
+        let mut missing = Vec::new();
+        let mut found = 0;
+        for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/storage")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let source = fs::read_to_string(&path).unwrap();
+            for name in accessor.captures_iter(&source) {
+                found += 1;
+                if !opener.contains(&format!("self.{}()?;", &name[1])) {
+                    missing.push(name[1].to_string());
+                }
+            }
+            for name in record_table.captures_iter(&source) {
+                // A table that only a test defines is skipped. Their names say so.
+                if name[1].contains("Test") {
+                    continue;
+                }
+                found += 1;
+                if !opener.contains(&format!("{}::db()?;", &name[1])) {
+                    missing.push(name[1].to_string());
+                }
+            }
+        }
+
+        assert!(found > 30, "the storage sources were not scanned");
+        assert!(
+            missing.is_empty(),
+            "these tables are not opened by `Storage::open_tables`: {missing:?}"
+        );
+    }
 }
 
 // new tables
@@ -81,48 +160,87 @@ use crate::relationship::{RelationshipByAddr, RelationshipById};
 use crate::relay::Relay;
 use dashmap::DashMap;
 use heed::types::{Bytes, Unit};
-use heed::{Database, Env, EnvFlags, EnvOpenOptions, RoTxn, RwTxn};
+use heed::{
+    CommitOrAbort, Database, DatabaseFlags, Env, EnvFlags, EnvOpenOptions, RwTxn, WithoutTls,
+};
 use nostr_types::{
     Event, EventKind, EventReference, Filter, Id, Identity, MilliSatoshi, NAddr, PublicKey,
     RelayList, RelayListUsage, RelayUrl, Unixtime,
 };
-use paste::paste;
+use pastey::paste;
 use speedy::{Readable, Writable};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::ops::Bound;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use self::event_kci_index::INDEXED_KINDS;
 use self::event_tci_index::INDEXED_TAGS;
 
-type RawDatabase = Database<Bytes, Bytes>;
-type EmptyDatabase = Database<Bytes, Unit>;
+/// A table with byte keys and byte values.
+pub(crate) type RawDatabase = Database<'static, Bytes, Bytes>;
+/// A raw table record: its key and its value.
+type RawRecord = (Vec<u8>, Vec<u8>);
+type EmptyDatabase = Database<'static, Bytes, Unit>;
+
+/// A read transaction.
+///
+/// The environment is opened without thread-local storage for read transactions, so a
+/// read transaction can also be dropped on another thread than the one it was started on.
+pub(crate) type RoTxn<'a> = heed::RoTxn<'a, WithoutTls>;
 
 /// The LMDB storage engine.
 ///
 /// All calls are synchronous but fast so callers can just wait on them.
 #[derive(Debug)]
 pub struct Storage {
-    env: Env,
+    env: Env<WithoutTls>,
     volatile_events: DashMap<Id, Event>,
     volatile_seen_on: DashMap<Id, IndexMap<RelayUrl, Unixtime>>,
 }
 
+/// Read at most `limit` records of `db` in key order, starting after the key `after`
+/// (at the first record when `after` is `None`). The read transaction is closed again
+/// before returning, so the caller holds no iterator.
+fn records_after(
+    env: &Env<WithoutTls>,
+    db: &RawDatabase,
+    after: Option<&[u8]>,
+    limit: usize,
+) -> Result<Vec<RawRecord>, Error> {
+    let rtxn = env.read_txn()?;
+    let owned = |record: heed::Result<(&[u8], &[u8])>| {
+        record.map(|(key, value)| (key.to_vec(), value.to_vec()))
+    };
+    let records = match after {
+        Some(key) => db
+            .range(&rtxn, &(Bound::Excluded(key), Bound::Unbounded))?
+            .take(limit)
+            .map(owned)
+            .collect::<heed::Result<_>>()?,
+        None => db
+            .iter(&rtxn)?
+            .take(limit)
+            .map(owned)
+            .collect::<heed::Result<_>>()?,
+    };
+    Ok(records)
+}
+
 impl Storage {
-    fn new_env<P: AsRef<Path> + std::fmt::Debug>(dir: P, rapid: bool) -> Result<Env, Error> {
-        let mut builder = EnvOpenOptions::new();
+    fn new_env<P: AsRef<Path> + std::fmt::Debug>(
+        dir: P,
+        rapid: bool,
+    ) -> Result<Env<WithoutTls>, Error> {
+        let mut builder = EnvOpenOptions::new().read_txn_without_tls();
 
         let flags = if rapid {
             tracing::warn!("Storage using rapid config - data corruption is possible on crash");
-            EnvFlags::NO_TLS
-                | EnvFlags::NO_META_SYNC
-                | EnvFlags::WRITE_MAP
-                | EnvFlags::NO_SYNC
-                | EnvFlags::MAP_ASYNC
+            EnvFlags::NO_META_SYNC | EnvFlags::WRITE_MAP | EnvFlags::NO_SYNC | EnvFlags::MAP_ASYNC
         } else {
-            EnvFlags::NO_TLS | EnvFlags::NO_META_SYNC
+            EnvFlags::NO_META_SYNC
         };
 
         unsafe {
@@ -222,7 +340,7 @@ impl Storage {
             // Copy to backup file, compacting
             tracing::info!("Compacting LMDB...");
             if env
-                .copy_to_file(&backup, heed::CompactionOption::Enabled)
+                .copy_to_path(&backup, heed::CompactionOption::Enabled)
                 .is_err()
             {
                 // Erase the attempt
@@ -249,33 +367,70 @@ impl Storage {
     }
 
     /// Initialize and migrate the database
-    pub async fn init(&self) -> Result<(), Error> {
-        // We have to trigger all of the current-version databases into existence
-        // because otherwise there will be MVCC visibility problems later having
-        // different transactions in parallel
-        //
-        // old-version databases will be handled by their migration code and only
-        // triggered into existence if their migration is necessary.
-        self.db_event_akci_index()?;
-        self.db_event_kci_index()?;
-        self.db_event_tci_index()?;
-        self.db_events()?;
-        self.db_event_seen_on_relay()?;
-        self.db_event_viewed()?;
-        self.db_hashtags()?;
-        self.db_nip46servers()?;
-        self.db_person_relays()?;
-        self.db_relationships_by_id()?;
-        self.db_relationships_by_addr()?;
-        self.db_relays()?;
-        self.db_unindexed_giftwraps()?;
-        self.db_person_lists()?;
-        self.db_person_lists_metadata()?;
-        self.db_fof()?;
+    /// Open every table, before any transaction is taken.
+    ///
+    /// A table opens itself on first use, and opening one takes a write
+    /// transaction. LMDB allows a single write transaction at a time, so a table
+    /// opened for the first time from inside another write transaction waits
+    /// forever for a lock that its own thread holds, and every later writer
+    /// waits behind it. Opening all tables here makes sure that first use always
+    /// finds them open. It also gives every table MVCC visibility from the start,
+    /// instead of each table becoming visible when it happens to be touched.
+    ///
+    /// Each table opens in its own short transaction on purpose: LMDB limits the
+    /// number of named tables that a single transaction may touch.
+    ///
+    /// Every table accessor has to be listed here. The test
+    /// `every_table_is_opened_at_startup` checks that.
+    pub(crate) fn open_tables(&self) -> Result<(), Error> {
         self.db_configured_handlers()?;
-        PersonTable::db()?;
+        self.db_event_akci_index()?;
+        self.db_event_ek_c_index1()?;
+        self.db_event_ek_pk_index1()?;
+        self.db_event_kci_index()?;
+        self.db_event_seen_on_relay()?;
+        self.db_event_seen_on_relay1()?;
+        self.db_event_tci_index()?;
+        self.db_event_viewed()?;
+        self.db_event_viewed1()?;
+        self.db_events()?;
+        self.db_events3()?;
+        self.db_fof()?;
+        self.db_general()?;
+        self.db_hashtags()?;
+        self.db_hashtags1()?;
+        self.db_nip46servers()?;
+        self.db_nip46servers1()?;
+        self.db_nip46servers2()?;
+        self.db_people2()?;
+        self.db_person_lists()?;
+        self.db_person_lists2()?;
+        self.db_person_lists_metadata()?;
+        self.db_person_lists_metadata3()?;
+        self.db_person_relays()?;
+        self.db_person_relays1()?;
+        self.db_person_relays2()?;
+        self.db_relationships_by_addr()?;
+        self.db_relationships_by_addr1()?;
+        self.db_relationships_by_addr2()?;
+        self.db_relationships_by_addr3()?;
+        self.db_relationships_by_id()?;
+        self.db_relationships_by_id1()?;
+        self.db_relationships_by_id2()?;
+        self.db_relays()?;
+        self.db_relays2()?;
+        self.db_relays3()?;
+        self.db_unindexed_giftwraps()?;
+        self.db_unindexed_giftwraps1()?;
         FollowingsTable::db()?;
         HandlersTable::db()?;
+        Person3Table::db()?;
+        Person4Table::db()?;
+        Ok(())
+    }
+
+    pub async fn init(&self) -> Result<(), Error> {
+        self.open_tables()?;
 
         // Do migrations
         match self.read_migration_level()? {
@@ -290,6 +445,59 @@ impl Storage {
     /// Bundling multiple writes together is more efficient.
     pub fn get_write_txn(&self) -> Result<RwTxn<'_>, Error> {
         Ok(self.env.write_txn()?)
+    }
+
+    /// Return the handle of a table, creating the table on first use.
+    ///
+    /// Opening a table takes a write transaction. LMDB allows only one writer at a time,
+    /// so this must not be called while the calling thread holds a write transaction:
+    /// the call would wait for that transaction to end, and never return.
+    fn table<KC: 'static, DC: 'static>(
+        &self,
+        handle: &'static OnceLock<Database<'static, KC, DC>>,
+        name: Option<&str>,
+        flags: DatabaseFlags,
+    ) -> Result<Database<'static, KC, DC>, Error> {
+        if let Some(db) = handle.get() {
+            return Ok(*db);
+        }
+
+        // Opening tables is serialized by the environment, so if two threads arrive here
+        // at once, the second one gets the same table and its handle is discarded.
+        let wtxn = self.env.write_txn()?;
+        let db = self
+            .env
+            .create_databases_and_commit(wtxn, |opener, wtxn| {
+                let mut options = opener.database_options().types::<KC, DC>();
+                if let Some(name) = name {
+                    options.name(name);
+                }
+                options.flags(flags);
+                options.create(wtxn).map(CommitOrAbort::<_, ()>::Commit)
+            })?
+            .unwrap_commit();
+        Ok(*handle.get_or_init(|| db))
+    }
+
+    /// Return the handle of a table that already exists, or `None` if there is no table
+    /// of that name. The table is not created.
+    fn existing_table(&self, name: &str) -> Result<Option<RawDatabase>, Error> {
+        let rtxn = self.env.read_txn()?;
+        let table = self.env.open_databases_and_commit(rtxn, |opener, rtxn| {
+            let table = opener
+                .database_options()
+                .types::<Bytes, Bytes>()
+                .name(name)
+                .open(rtxn)?;
+            Ok::<_, heed::Error>(table.map_or_else(
+                || CommitOrAbort::<_, ()>::Abort(()),
+                CommitOrAbort::<_, ()>::Commit,
+            ))
+        })?;
+        Ok(match table {
+            CommitOrAbort::Commit(table) => Some(table),
+            CommitOrAbort::Abort(()) => None,
+        })
     }
 
     /// Get a read transaction.
@@ -2439,6 +2647,15 @@ impl Storage {
 
     /// Get all the DM channels with associated data
     pub async fn dm_channels(&self) -> Result<Vec<DmChannelData>, Error> {
+        self.dm_channels_at(Unixtime::now()).await
+    }
+
+    /// [`Storage::dm_channels`] at a given time.
+    ///
+    /// A private message whose time is up (NIP-40 `expiration`) is deleted here. This
+    /// runs every second and reads every private message anyway, so there is no
+    /// cheaper place to notice.
+    pub(crate) async fn dm_channels_at(&self, now: Unixtime) -> Result<Vec<DmChannelData>, Error> {
         let my_pubkey = match GLOBALS.identity.public_key() {
             Some(pk) => pk,
             None => return Ok(Vec::new()),
@@ -2460,14 +2677,29 @@ impl Storage {
         // Map from channel to latest-message-time and unread-count
         let mut map: HashMap<DmChannel, DmChannelData> = HashMap::new();
 
-        for event in &events {
-            let unread: usize = if event.pubkey == my_pubkey {
-                // Do not count self-authored events as unread, irrespective of whether they are viewed
+        let mut expired: Vec<Id> = Vec::new();
+        let mut deletions: Vec<(Id, Event)> = Vec::new();
+
+        let unread = |author: PublicKey, id: Id| -> Result<usize, Error> {
+            Ok(if author == my_pubkey {
+                // Do not count self-authored messages as unread, irrespective of whether they are viewed
                 0
             } else {
-                1 - crate::seen::is_viewed_in(self, event.id)? as usize
-            };
+                1 - crate::seen::is_viewed_in(self, id)? as usize
+            })
+        };
+
+        for event in &events {
+            if event
+                .expiration()
+                .is_some_and(|expiration| expiration <= now)
+            {
+                expired.push(event.id);
+                continue;
+            }
+
             if event.kind == EventKind::EncryptedDirectMessage {
+                let unread = unread(event.pubkey, event.id)?;
                 let time = event.created_at;
                 let dmchannel = match DmChannel::from_event(event, Some(my_pubkey)).await {
                     Some(dmc) => dmc,
@@ -2499,7 +2731,16 @@ impl Storage {
                 }
             } else if event.kind == EventKind::GiftWrap {
                 if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(event).await {
+                    // A request to delete messages is not a message. It is applied
+                    // below, which also removes it.
+                    if rumor.kind == EventKind::EventDeletion {
+                        deletions.push((event.id, rumor.into_event_with_bad_signature()));
+                        continue;
+                    }
                     let rumor_event = rumor.into_event_with_bad_signature();
+                    // A gift wrap is signed with a random key. Who wrote the message is
+                    // only known from the rumor inside it.
+                    let unread = unread(rumor_event.pubkey, event.id)?;
                     let time = rumor_event.created_at;
                     let dmchannel = match DmChannel::from_event(&rumor_event, Some(my_pubkey)).await
                     {
@@ -2529,6 +2770,11 @@ impl Storage {
             }
         }
 
+        for (wrap, request) in deletions {
+            self.apply_private_deletion(wrap, &request).await?;
+        }
+        self.delete_private_messages(&expired)?;
+
         let mut output: Vec<DmChannelData> = map.drain().map(|e| e.1).collect();
         output.sort_by(|a, b| {
             b.latest_message_created_at
@@ -2542,6 +2788,15 @@ impl Storage {
     ///
     /// Events will be in reverse time order
     pub async fn dm_events(&self, channel: &DmChannel) -> Result<Vec<Id>, Error> {
+        self.dm_events_at(channel, Unixtime::now()).await
+    }
+
+    /// [`Storage::dm_events`] at a given time
+    pub(crate) async fn dm_events_at(
+        &self,
+        channel: &DmChannel,
+        now: Unixtime,
+    ) -> Result<Vec<Id>, Error> {
         let my_pubkey = match GLOBALS.identity.public_key() {
             Some(pk) => pk,
             None => return Ok(Vec::new()),
@@ -2553,6 +2808,14 @@ impl Storage {
         let output1: Vec<Event> = self.find_events_by_filter(&filter, |_| true)?;
         let mut output: Vec<Event> = Vec::new();
         for event in output1.into_iter() {
+            // `dm_channels` deletes it within a second. It is not shown until then.
+            if event
+                .expiration()
+                .is_some_and(|expiration| expiration <= now)
+            {
+                continue;
+            }
+
             if let Some(event_dm_channel) = DmChannel::from_event(&event, Some(my_pubkey)).await {
                 if event_dm_channel == *channel {
                     output.push(event);
@@ -2564,10 +2827,11 @@ impl Storage {
         let mut sortable: Vec<(Unixtime, Event)> = Vec::new();
         for e in output.into_iter() {
             if e.kind == EventKind::GiftWrap {
-                if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(&e).await {
-                    sortable.push((rumor.created_at, e))
-                } else {
-                    sortable.push((e.created_at, e))
+                match GLOBALS.identity.unwrap_giftwrap(&e).await {
+                    // A request to delete messages is not a message
+                    Ok(rumor) if rumor.kind == EventKind::EventDeletion => {}
+                    Ok(rumor) => sortable.push((rumor.created_at, e)),
+                    Err(_) => sortable.push((e.created_at, e)),
                 }
             } else {
                 sortable.push((e.created_at, e))
@@ -2577,6 +2841,85 @@ impl Storage {
         sortable.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
 
         Ok(sortable.iter().map(|(_, e)| e.id).collect())
+    }
+
+    /// Delete private messages, and have an open conversation drop them.
+    fn delete_private_messages(&self, ids: &[Id]) -> Result<(), Error> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+
+        let mut txn = self.get_write_txn()?;
+        for id in ids {
+            self.delete_event(*id, Some(&mut txn))?;
+        }
+        txn.commit()?;
+
+        GLOBALS.ui_invalidate_notes(ids);
+        GLOBALS.feed.sync_recompute();
+        Ok(())
+    }
+
+    /// Apply a request to delete private messages that arrived inside a private
+    /// message (NIP-17). It removes the messages of its author that it names. The
+    /// request itself is not a message, so it is removed as well.
+    pub(crate) async fn apply_private_deletion(
+        &self,
+        request_wrap: Id,
+        request: &Event,
+    ) -> Result<(), Error> {
+        let mut removed = vec![request_wrap];
+
+        if let Some((targets, _reason)) = request.deletes() {
+            // Only the author's own messages can be deleted. Those are the wraps
+            // whose inner message is the author's, and the number the request names
+            // is the number of that inner message.
+            for event in self.private_messages_of(request.pubkey)? {
+                if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(&event).await {
+                    let named = targets.iter().any(
+                        |target| matches!(target, EventReference::Id { id, .. } if *id == rumor.id),
+                    );
+                    if named {
+                        removed.push(event.id);
+                    }
+                }
+            }
+        }
+
+        self.delete_private_messages(&removed)
+    }
+
+    /// The stored private messages whose inner message is the author's.
+    ///
+    /// A gift wrap is signed with a throwaway key, so the author is only known
+    /// from the index and not from the stored event. That is why this does not go
+    /// through `find_events_by_filter`.
+    fn private_messages_of(&self, author: PublicKey) -> Result<Vec<Event>, Error> {
+        let txn = self.env.read_txn()?;
+
+        let iter = {
+            let start_key =
+                AkciKey::from_parts(author, EventKind::GiftWrap, Unixtime(i64::MAX), Id([0; 32]));
+            let end_key =
+                AkciKey::from_parts(author, EventKind::GiftWrap, Unixtime(0), Id([255; 32]));
+            let range = (
+                Bound::Included(start_key.as_slice()),
+                Bound::Excluded(end_key.as_slice()),
+            );
+            self.db_event_akci_index()?.range(&txn, &range)?
+        };
+
+        let mut output: Vec<Event> = Vec::new();
+        for result in iter {
+            let (keybytes, _) = result?;
+            let key = AkciKey::from_bytes(keybytes)?;
+            let (_, _, _, id) = key.into_parts()?;
+            if let Some(bytes) = self.db_events()?.get(&txn, id.as_slice())? {
+                output.push(Event::read_from_buffer(bytes)?);
+            }
+        }
+
+        Ok(output)
     }
 
     /// Rebuild all the event indices.
@@ -2645,11 +2988,21 @@ impl Storage {
         // Erase the index first
         self.db_event_tci_index()?.clear(txn)?;
 
-        let loop_txn = self.env.read_txn()?;
-        for result in self.db_events()?.iter(&loop_txn)? {
-            let (_key, val) = result?;
-            let event = Event::read_from_buffer(val)?;
-            self.write_event_tci_index(&event, Some(txn)).await?;
+        // The events are read in batches, in read transactions of their own, so that
+        // no iterator is alive across an await.
+        let events = self.db_events()?;
+        let mut after: Option<Vec<u8>> = None;
+        loop {
+            let records = records_after(&self.env, &events, after.as_deref(), 1000);
+            let records = records?;
+            if records.is_empty() {
+                break;
+            }
+            for (_key, value) in &records {
+                let event = Event::read_from_buffer(value)?;
+                self.write_event_tci_index(&event, Some(txn)).await?;
+            }
+            after = Some(records.last().unwrap().0.clone());
         }
         self.set_flag_rebuild_tag_index_needed(false, Some(txn))?;
 
@@ -2925,24 +3278,24 @@ impl Storage {
         Ok(())
     }
 
-    /// This function is for gossip-bin command "import_lmdb_events" which has to use a
-    /// database from a separate LMDB environment. Our db_events() enforces a singleton
-    /// that will always only look a the first environment opened.
-    pub fn event_iterator_rawinit<'a>(
-        &'a self,
-        ro_txn: &'a RoTxn<'_>,
-    ) -> Result<heed::RoIter<'a, heed::types::Bytes, heed::types::Bytes>, Error> {
-        // Open the events database, low-level
+    /// Read raw event records from the events table of this storage, at most `limit`
+    /// per call, in key order. With `after`, only records that sort after that key are
+    /// returned, so successive calls can walk through the whole table.
+    ///
+    /// This is for the "import_lmdb_events" command, which reads a separate LMDB
+    /// environment. It must not use the table handles of the storage, because those
+    /// belong to the environment that was opened first.
+    ///
+    /// Each call takes its own read transaction, so no iterator is kept across the
+    /// caller's awaits.
+    pub fn event_records_rawinit(
+        &self,
+        after: Option<&[u8]>,
+        limit: usize,
+    ) -> Result<Vec<RawRecord>, Error> {
         let db = self
-            .env
-            .database_options()
-            .types::<Bytes, Bytes>()
-            .name("events3")
-            .open(ro_txn)?
+            .existing_table("events3")?
             .ok_or::<Error>(ErrorKind::General("Events database not found!".to_string()).into())?;
-
-        let iter = db.iter(ro_txn)?;
-
-        Ok(iter)
+        records_after(&self.env, &db, after, limit)
     }
 }

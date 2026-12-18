@@ -353,7 +353,7 @@ pub async fn handle_command(mut args: env::Args) -> Result<bool, Error> {
         "print_relay" => print_relay(command, args)?,
         "print_relays" => print_relays(command)?,
         "print_seen_on" => print_seen_on(command, args)?,
-        "prune_cache" => prune_cache()?,
+        "prune_cache" => prune_cache().await?,
         "prune_old_events" => prune_old_events()?,
         "prune_unused_people" => prune_unused_people()?,
         "reaction_stats" => reaction_stats(command, args)?,
@@ -806,7 +806,8 @@ pub async fn delete_spam_by_content(cmd: Command, mut args: env::Args) -> Result
         }
     }));
 
-    GLOBALS.runtime.block_on(job)?;
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
 
     println!("Ok.");
     Ok(())
@@ -903,7 +904,7 @@ pub fn import_encrypted_private_key(cmd: Command, mut args: env::Args) -> Result
 
     let epk = EncryptedPrivateKey(input);
 
-    let mut password = rpassword::prompt_password("Password: ").unwrap();
+    let mut password = rpassword::prompt_password("Password: ")?;
 
     GLOBALS.identity.set_encrypted_private_key(epk, &password)?;
     password.zeroize();
@@ -931,7 +932,8 @@ pub async fn import_event(cmd: Command, mut args: env::Args) -> Result<(), Error
         }
     }));
 
-    GLOBALS.runtime.block_on(job)?;
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
 
     println!("Ok.");
     Ok(())
@@ -961,20 +963,26 @@ pub async fn import_lmdb_events(cmd: Command, mut args: env::Args) -> Result<(),
     };
 
     let storage2 = gossip_lib::Storage::new(lmdb_str, false)?;
-    let txn2 = storage2.get_read_txn()?;
-    let iter = storage2.event_iterator_rawinit(&txn2)?;
 
     let mut count = 0;
+    let mut after: Option<Vec<u8>> = None;
     let mut stdout = std::io::stdout();
-    for result in iter {
-        let (_key, bytes) = result?;
-        let event = Event::read_from_buffer(bytes)?;
-        gossip_lib::process::process_new_event(&event, None, None, false, false).await?;
-        count += 1;
-        if count % 1000 == 0 {
-            print!(".");
-            let _ = stdout.flush();
+    loop {
+        // One batch per read transaction: nothing is kept open across the awaits below.
+        let records = storage2.event_records_rawinit(after.as_deref(), 1000)?;
+        if records.is_empty() {
+            break;
         }
+        for (_key, bytes) in &records {
+            let event = Event::read_from_buffer(bytes)?;
+            gossip_lib::process::process_new_event(&event, None, None, false, false).await?;
+            count += 1;
+            if count % 1000 == 0 {
+                print!(".");
+                let _ = stdout.flush();
+            }
+        }
+        after = Some(records.last().unwrap().0.clone());
     }
 
     Ok(())
@@ -1030,7 +1038,7 @@ pub fn print_seen_on(cmd: Command, mut args: env::Args) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn prune_cache() -> Result<(), Error> {
+pub async fn prune_cache() -> Result<(), Error> {
     let age = Duration::new(
         GLOBALS.db().read_setting_cache_prune_period_days() * 60 * 60 * 24,
         0,
@@ -1043,7 +1051,8 @@ pub fn prune_cache() -> Result<(), Error> {
         }
     }));
 
-    GLOBALS.runtime.block_on(job)?;
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
 
     Ok(())
 }
@@ -1357,7 +1366,9 @@ pub async fn reprocess_recent(_cmd: Command) -> Result<(), Error> {
         println!("Done.");
     }));
 
-    Ok(GLOBALS.runtime.block_on(job)?)
+    // Commands already run on the runtime; waiting on it again here would panic.
+    job.await?;
+    Ok(())
 }
 
 pub fn reprocess_relay_lists() -> Result<(), Error> {
@@ -1474,7 +1485,7 @@ pub fn rename_person_list(cmd: Command, mut args: env::Args) -> Result<(), Error
 
 pub async fn login() -> Result<(), Error> {
     if !GLOBALS.identity.is_unlocked() {
-        let mut password = rpassword::prompt_password("Password: ").unwrap();
+        let mut password = rpassword::prompt_password("Password: ")?;
         if GLOBALS.identity.can_sign_if_unlocked() {
             GLOBALS.identity.unlock(&password).await?;
         } else {

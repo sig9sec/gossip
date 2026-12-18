@@ -1,6 +1,6 @@
 # Gossip Troubleshooting
 
-If your issue is not covered here, please [open an issue on github](https://github.com/mikedilger/gossip/issues).
+If your issue is not covered here, please [open an issue on github](https://github.com/sig9sec/gossip/issues).
 
 ## DOES NOT RUN
 
@@ -77,7 +77,7 @@ This issue will be ameliorated somewhat in the future when you can have differen
 ### CPU bound
 
 If when gossip seems busy and poorly responsive, and your CPU is at 100%, then you are CPU bound. Usually it is best to just give it time to settle down. But if it doesn't, please
-[open an issue](https://github.com/mikedilger/gossip/issues).
+[open an issue](https://github.com/sig9sec/gossip/issues).
 
 *Disks* - If you are running on a physical spinning disk, this will be a lot slower than when running on an SSD. I highly recommend using an SSD. (However, I run gossip on physical disks in order to help me discover and fix performance issues).
 

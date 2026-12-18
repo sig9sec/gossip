@@ -1,11 +1,11 @@
 use super::{base64flex, KeySecurity, PrivateKey};
 use crate::Error;
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use base64::Engine;
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305,
 };
+use cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
 use derive_more::Display;
 use hmac::Hmac;
 use pbkdf2::pbkdf2;
@@ -90,7 +90,10 @@ impl EncryptedPrivateKey {
                     data.0.to_lowercase(),
                 ));
             }
-            Ok(data.1[0] as i8)
+            let Some(version) = data.1.first() else {
+                return Err(Error::InvalidEncryptedPrivateKey);
+            };
+            Ok(*version as i8)
         } else if self.0.len() == 64 {
             Ok(-1)
         } else {
@@ -144,7 +147,7 @@ impl PrivateKey {
             };
 
             // The inner secret. We don't have to drop this because we are encrypting-in-place
-            let mut inner_secret: Vec<u8> = self.0.secret_bytes().to_vec();
+            let mut inner_secret: Vec<u8> = self.0.to_secret_bytes().to_vec();
 
             let payload = Payload {
                 msg: &inner_secret,
@@ -210,9 +213,9 @@ impl PrivateKey {
                 data.0.to_lowercase(),
             ));
         }
-        match data.1[0] {
-            1 => Self::import_encrypted_v1(data.1, password),
-            2 => Self::import_encrypted_v2(data.1, password),
+        match data.1.first() {
+            Some(1) => Self::import_encrypted_v1(data.1, password),
+            Some(2) => Self::import_encrypted_v2(data.1, password),
             _ => Err(Error::InvalidEncryptedPrivateKey),
         }
     }
@@ -258,7 +261,7 @@ impl PrivateKey {
         };
 
         let signing_key =
-            secp256k1::SecretKey::from_byte_array(inner_secret.as_slice().try_into().unwrap())?;
+            secp256k1::SecretKey::from_secret_bytes(inner_secret.as_slice().try_into().unwrap())?;
         inner_secret.zeroize();
 
         Ok(PrivateKey(signing_key, key_security))
@@ -281,6 +284,10 @@ impl PrivateKey {
 
     // deprecated
     fn import_encrypted_v1(concatenation: Vec<u8>, password: &str) -> Result<PrivateKey, Error> {
+        if concatenation.len() < 32 {
+            return Err(Error::InvalidEncryptedPrivateKey);
+        }
+
         // Break into parts
         let salt: [u8; 16] = concatenation[..16].try_into()?;
         let iv: [u8; 16] = concatenation[16..32].try_into()?;
@@ -290,7 +297,7 @@ impl PrivateKey {
 
         // AES-256-CBC decrypt
         let mut plaintext = cbc::Decryptor::<aes::Aes256>::new(&key.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)?; // 44 bytes
+            .decrypt_padded_vec::<Pkcs7>(ciphertext)?; // 44 bytes
         if plaintext.len() != 44 {
             return Err(Error::InvalidEncryptedPrivateKey);
             //return Err(Error::AssertionFailed("Import encrypted plaintext len != 44".to_owned()));
@@ -304,7 +311,7 @@ impl PrivateKey {
         // Get the key security
         let ks = KeySecurity::try_from(plaintext[plaintext.len() - 1])?;
         let output = PrivateKey(
-            secp256k1::SecretKey::from_byte_array(
+            secp256k1::SecretKey::from_secret_bytes(
                 plaintext[..plaintext.len() - 12].try_into().unwrap(),
             )?,
             ks,
@@ -334,7 +341,7 @@ impl PrivateKey {
 
         // AES-256-CBC decrypt
         let mut pt = cbc::Decryptor::<aes::Aes256>::new(&key.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)?; // 48 bytes
+            .decrypt_padded_vec::<Pkcs7>(ciphertext)?; // 48 bytes
 
         // Verify the check value
         if pt[pt.len() - 12..pt.len() - 1] != V1_CHECK_VALUE {
@@ -344,7 +351,7 @@ impl PrivateKey {
         // Get the key security
         let ks = KeySecurity::try_from(pt[pt.len() - 1])?;
         let output = PrivateKey(
-            secp256k1::SecretKey::from_byte_array(pt[..pt.len() - 12].try_into().unwrap())?,
+            secp256k1::SecretKey::from_secret_bytes(pt[..pt.len() - 12].try_into().unwrap())?,
             ks,
         );
 
@@ -366,7 +373,7 @@ impl PrivateKey {
         // Normalize unicode (NFKC)
         let password = password.nfkc().collect::<String>();
 
-        let params = match scrypt::Params::new(log_n, 8, 1, 32) {
+        let params = match scrypt::Params::new(log_n, 8, 1) {
             // r=8, p=1
             Ok(p) => p,
             Err(_) => return Err(Error::Scrypt),
@@ -382,6 +389,37 @@ impl PrivateKey {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    // Encrypted private keys come from pasted text and files, so they can be anything.
+    // Malformed ones must be rejected with an error and never panic.
+    #[test]
+    fn test_malformed_encrypted_private_keys_do_not_panic() {
+        let hrp = *crate::HRP_NCRYPTSEC;
+        let payloads: Vec<Vec<u8>> = vec![
+            vec![],      // no version byte
+            vec![1],     // version 1, nothing else
+            vec![1, 0],  //
+            vec![1; 16], // version 1, not enough for salt and IV
+            vec![1; 32], // version 1, salt and IV but no ciphertext
+            vec![1; 44], // version 1, ciphertext too short for a key
+            vec![1; 80], // version 1, full size, wrong check value
+            vec![2],     // version 2, nothing else
+            vec![2; 90], // version 2, one byte short
+            vec![2; 91], // version 2, full size, will not decrypt
+            vec![3],     // unknown version
+        ];
+
+        for payload in payloads {
+            let encoded = bech32::encode::<bech32::Bech32>(hrp, &payload).unwrap();
+            let encrypted = EncryptedPrivateKey(encoded);
+
+            // The version may be reported, but it must not panic.
+            let _ = encrypted.version();
+
+            let imported = PrivateKey::import_encrypted(&encrypted, "nostr");
+            assert!(imported.is_err(), "import accepted {payload:?}");
+        }
+    }
 
     #[test]
     fn test_export_import() {

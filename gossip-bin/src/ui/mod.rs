@@ -19,7 +19,7 @@ macro_rules! btn_h_space {
 
 macro_rules! read_setting {
     ($field:ident) => {
-        paste::paste! {
+        pastey::paste! {
             gossip_lib::GLOBALS.db().[<read_setting_ $field>]()
         }
     };
@@ -27,7 +27,7 @@ macro_rules! read_setting {
 
 macro_rules! write_setting {
     ($field:ident, $val:expr) => {
-        paste::paste! {
+        pastey::paste! {
             let _ = gossip_lib::GLOBALS.db().[<write_setting_ $field>](&$val, None);
         }
     };
@@ -747,11 +747,21 @@ impl GossipUi {
         // Start a thread that listens on GLOBALS.notify_ui_redraw and informs
         // the Context to redraw.  This can't be done in update() because update()
         // is only run periodically.
+        //
+        // The window is only redrawn on request, so the backend can't shut the
+        // window by itself. When it starts shutting down, the thread wakes the
+        // window one last time. The next update() then asks egui to close it.
         let copy_context = cctx.egui_ctx.clone();
+        let mut runstate = GLOBALS.read_runstate.clone();
         GLOBALS.runtime.spawn(Box::pin(async move {
             loop {
-                GLOBALS.notify_ui_redraw.notified().await;
-                copy_context.request_repaint();
+                tokio::select! {
+                    _ = GLOBALS.notify_ui_redraw.notified() => copy_context.request_repaint(),
+                    _ = runstate.wait_for(|runstate| *runstate == RunState::ShuttingDown) => {
+                        copy_context.request_repaint();
+                        break;
+                    }
+                }
             }
         }));
 
@@ -909,8 +919,12 @@ impl GossipUi {
                 // to clearing passwords.
                 self.page = page;
             } else {
-                tracing::trace!("PUSHING HISTORY: {:?}", &self.page);
-                self.history.push(self.page.clone());
+                // The wizard is not kept in the history: 'Back' would have to show one of
+                // its pages again, and the main page dispatch cannot do that.
+                if !matches!(self.page, Page::Wizard(_)) {
+                    tracing::trace!("PUSHING HISTORY: {:?}", &self.page);
+                    self.history.push(self.page.clone());
+                }
                 self.set_page_inner(ctx, page);
             }
 
@@ -1053,9 +1067,16 @@ impl GossipUi {
                     } else {
                         ui.add_space(10.0);
                     }
-                    self.render_status_queue_area(ui);
-                    ui.add_space(10.0);
-                    self.add_offline_switch(ui);
+                    // The offline switch sits at the right end of the bar. Laying it out
+                    // from there first leaves the status messages only the space to its
+                    // left, so that a long message cannot run underneath it.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        self.add_offline_switch(ui);
+                        ui.add_space(10.0);
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            self.render_status_queue_area(ui);
+                        });
+                    });
                 });
             });
     }
@@ -1092,37 +1113,49 @@ impl GossipUi {
                 ui.visuals_mut().widgets.active.fg_stroke.color =
                     self.theme.navigation_text_active_color();
 
-                ui.add_space(4.0);
-                self.add_back_button(ui, ctx);
+                // The post button stays at the bottom of the panel, and the navigation
+                // above it scrolls when it is taller than the space left, as it is with
+                // the interface zoomed in.
+                egui::TopBottomPanel::bottom("navigation-footer")
+                    .frame(egui::Frame::NONE)
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| {
+                        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                            ui.add_space(6.0);
+                            self.add_unlock_or_post(ui);
+                            ui.add_space(6.0);
+                            self.add_debug_area(ui);
+                        });
+                    });
 
-                ui.add_space(4.0);
-                ui.separator();
-                ui.add_space(4.0);
+                self.vert_scroll_area()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.add_space(4.0);
+                        self.add_back_button(ui, ctx);
 
-                self.add_feeds_submenu(ui, ctx);
-                self.add_global_feed(ui, ctx);
-                self.add_personal_notes(ui, ctx);
-                self.add_private_chats(ui, ctx);
-                self.add_search_submenu(ui, ctx);
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(4.0);
 
-                ui.add_space(10.0);
+                        self.add_feeds_submenu(ui, ctx);
+                        self.add_global_feed(ui, ctx);
+                        self.add_personal_notes(ui, ctx);
+                        self.add_private_chats(ui, ctx);
+                        self.add_search_submenu(ui, ctx);
 
-                self.add_people_lists(ui, ctx);
-                self.add_relays_submenu(ui, ctx);
-                self.add_account_submenu(ui, ctx);
-                self.add_handlers(ui, ctx);
-                self.add_settings(ui, ctx);
-                self.add_help_submenu(ui, ctx);
+                        ui.add_space(10.0);
 
-                #[cfg(debug_assertions)]
-                self.add_theme_test(ui, ctx);
+                        self.add_people_lists(ui, ctx);
+                        self.add_relays_submenu(ui, ctx);
+                        self.add_account_submenu(ui, ctx);
+                        self.add_handlers(ui, ctx);
+                        self.add_settings(ui, ctx);
+                        self.add_help_submenu(ui, ctx);
 
-                ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                    ui.add_space(6.0);
-                    self.add_unlock_or_post(ui);
-                    ui.add_space(6.0);
-                    self.add_debug_area(ui);
-                });
+                        #[cfg(debug_assertions)]
+                        self.add_theme_test(ui, ctx);
+                    });
             });
     }
 
@@ -1759,16 +1792,9 @@ impl GossipUi {
                         if let Some(texture_handle) = self.blurs.get(&url) {
                             return MediaLoadingResult::Ready(texture_handle.clone());
                         } else {
-                            if let Ok(rgba_image) =
-                                blurhash::decode_image(bh, w as u32, h as u32, 1.0)
-                            {
-                                let current_size =
-                                    [rgba_image.width() as usize, rgba_image.height() as usize];
-                                let pixels = rgba_image.as_flat_samples();
-                                let color_image = ColorImage::from_rgba_unmultiplied(
-                                    current_size,
-                                    pixels.as_slice(),
-                                );
+                            if let Ok(pixels) = blurhash::decode(bh, w as u32, h as u32, 1.0) {
+                                let color_image =
+                                    ColorImage::from_rgba_unmultiplied([w, h], &pixels);
                                 let texture_handle = ctx.load_texture(
                                     url.as_str().to_owned(),
                                     color_image,
@@ -2200,25 +2226,29 @@ impl GossipUi {
 
     fn render_status_queue_area(&self, ui: &mut Ui) {
         let messages = GLOBALS.status_queue.read().read_all();
-        if ui
-            .add(Label::new(RichText::new(&messages[0])).sense(Sense::click()))
-            .clicked()
-        {
+        if status_message(ui, &messages[0], RichText::new(&messages[0])) {
             GLOBALS.status_queue.write().dismiss(0);
         }
-        if ui
-            .add(Label::new(RichText::new(&messages[1]).small()).sense(Sense::click()))
-            .clicked()
-        {
+        if status_message(ui, &messages[1], RichText::new(&messages[1]).small()) {
             GLOBALS.status_queue.write().dismiss(1);
         }
-        if ui
-            .add(Label::new(RichText::new(&messages[2]).weak().small()).sense(Sense::click()))
-            .clicked()
-        {
+        if status_message(ui, &messages[2], RichText::new(&messages[2]).weak().small()) {
             GLOBALS.status_queue.write().dismiss(2);
         }
     }
+}
+
+/// One status message in the bar at the bottom. A message that does not fit the
+/// remaining width is cut with an ellipsis; hovering it shows the whole text.
+/// Returns whether it was clicked.
+fn status_message(ui: &mut Ui, text: &str, rich: RichText) -> bool {
+    if ui.available_width() < 24.0 {
+        // Nothing fits here but an ellipsis
+        return false;
+    }
+    ui.add(Label::new(rich).truncate().sense(Sense::click()))
+        .on_hover_text(text)
+        .clicked()
 }
 
 impl eframe::App for GossipUi {
@@ -2704,7 +2734,7 @@ fn force_login(app: &mut GossipUi, ctx: &Context) {
                             );
                             crate::ui::widgets::break_anywhere_hyperlink_to(ui, app,
                                 "issue on Github",
-                                "https://github.com/mikedilger/gossip/issues"
+                                "https://github.com/sig9sec/gossip/issues"
                             );
                             ui.label(
                                 RichText::new("or join our").weak()

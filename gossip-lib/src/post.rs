@@ -245,6 +245,66 @@ pub async fn prepare_post_nip17(
     Ok(output)
 }
 
+/// Prepare the deletion of one of our private messages.
+///
+/// The deletion is a request that is wrapped and addressed like the message was
+/// (NIP-17), so that it reaches the others in the conversation and our other devices,
+/// and nobody else. `message` is the message as it was written, not its wrap.
+pub async fn prepare_private_message_deletion(
+    author: PublicKey,
+    message: &Event,
+) -> Result<Vec<(Event, IndexSet<RelayUrl>)>, Error> {
+    let our_pk = match GLOBALS.identity.public_key() {
+        Some(pk) => pk,
+        None => return Err(ErrorKind::NoPublicKey.into()),
+    };
+
+    let mut tags: Vec<Tag> = vec![
+        ParsedTag::Event {
+            id: message.id,
+            recommended_relay_url: None,
+            marker: None,
+            author_pubkey: Some(author),
+        }
+        .into_tag(),
+        ParsedTag::Kind(message.kind).into_tag(),
+    ];
+
+    // The others in the conversation, by the same rule that decided where the
+    // message went
+    let mut recipients: IndexSet<PublicKey> = IndexSet::new();
+    for (pubkey, _, _) in message.people() {
+        if pubkey != our_pk {
+            nostr_types::add_pubkey_to_tags(&mut tags, pubkey, None);
+            recipients.insert(pubkey);
+        }
+    }
+
+    let pre_event = PreEvent {
+        pubkey: author,
+        created_at: Unixtime::now(),
+        kind: EventKind::EventDeletion,
+        tags,
+        content: String::new(),
+    };
+
+    let mut output: Vec<(Event, IndexSet<RelayUrl>)> = Vec::new();
+
+    for pubkey in recipients {
+        let event = GLOBALS.identity.giftwrap(pre_event.clone(), pubkey).await?;
+        output.push((event, relay::get_dm_relays(pubkey)?));
+    }
+
+    // And a copy to us
+    {
+        let event = GLOBALS.identity.giftwrap(pre_event, our_pk).await?;
+        let relays = Relay::choose_relay_urls(Relay::DM, |_| true)?;
+        output.push((event, relays));
+    }
+
+    Ok(output)
+}
+
 fn add_gossip_tag(tags: &mut Vec<Tag>) {
     if GLOBALS.db().read_setting_set_client_tag() {
         tags.push(Tag::new(&["client", "gossip"]));

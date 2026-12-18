@@ -28,6 +28,16 @@ pub async fn process_new_event(
     // Now
     let now = Unixtime::now();
 
+    // An event can carry the time after which it should not exist any more (NIP-40).
+    // One that has reached that time is not kept. A private message gets that time
+    // from its sender.
+    if event
+        .expiration()
+        .is_some_and(|expiration| expiration <= now)
+    {
+        return Ok(());
+    }
+
     // Determine if this came in on global
     let global_feed = match subscription {
         Some(ref s) => s.contains("global_feed"),
@@ -211,6 +221,11 @@ pub async fn process_new_event(
     let mut rumor_event: Event;
     if event.kind == EventKind::GiftWrap {
         if let Ok(rumor) = GLOBALS.identity.unwrap_giftwrap(event).await {
+            // The author may have deleted this message before it reached us.
+            if deleted_by_author(rumor.id, rumor.pubkey)? {
+                GLOBALS.db().delete_event(event.id, None)?;
+                return Ok(());
+            }
             rumor_event = rumor.into_event_with_bad_signature();
             rumor_event.id = event.id; // Lie so it's handled with the giftwrap's id
             event = &rumor_event;
@@ -218,6 +233,11 @@ pub async fn process_new_event(
             // Not for us.
             return Ok(());
         }
+    }
+
+    // We have seen what we wrote ourselves. It is not unread, and is not highlighted as such.
+    if Some(event.pubkey) == GLOBALS.identity.public_key() {
+        GLOBALS.db().mark_event_viewed(event.id, None)?;
     }
 
     // Create referenced relays and people, and update person_relay associations
@@ -383,6 +403,18 @@ fn process_feed_displayable_content(
     }
 
     Ok(())
+}
+
+/// Do we know of a deletion of the event with this id by its author?
+fn deleted_by_author(id: Id, author: nostr_types::PublicKey) -> Result<bool, Error> {
+    for (_id, relbyid) in GLOBALS.db().find_relationships_by_id(id)? {
+        if let RelationshipById::Deletes { by, reason: _ } = relbyid {
+            if by == author {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Process relationships of an event.
@@ -828,5 +860,51 @@ pub fn update_global_followers(event: &Event) {
             GLOBALS.followers.write().add(event.pubkey);
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{test_identity, test_storage};
+    use nostr_types::{Identity, PreEvent, PrivateKey};
+
+    #[tokio::test]
+    async fn what_we_wrote_ourselves_is_viewed() {
+        let storage = test_storage();
+        let my_pubkey = test_identity();
+        let other = Identity::from_private_key(PrivateKey::generate(), "", 1).unwrap();
+
+        let mine = GLOBALS
+            .identity
+            .sign_event(PreEvent {
+                pubkey: my_pubkey,
+                created_at: Unixtime(3000),
+                kind: EventKind::TextNote,
+                tags: vec![],
+                content: "our own note".to_owned(),
+            })
+            .await
+            .unwrap();
+        let theirs = other
+            .sign_event(PreEvent {
+                pubkey: other.public_key().unwrap(),
+                created_at: Unixtime(3000),
+                kind: EventKind::TextNote,
+                tags: vec![],
+                content: "somebody else's note".to_owned(),
+            })
+            .await
+            .unwrap();
+
+        process_new_event(&mine, None, None, true, false)
+            .await
+            .unwrap();
+        process_new_event(&theirs, None, None, true, false)
+            .await
+            .unwrap();
+
+        assert!(storage.is_event_viewed(mine.id).unwrap());
+        assert!(!storage.is_event_viewed(theirs.id).unwrap());
     }
 }

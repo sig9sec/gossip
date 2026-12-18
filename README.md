@@ -1,13 +1,26 @@
 # Gossip
 
-![Linux](https://github.com/yggverse/gossip/actions/workflows/linux.yml/badge.svg)
-[![Dependencies](https://deps.rs/repo/github/yggverse/gossip/status.svg)](https://deps.rs/repo/github/yggverse/gossip)
+![Linux](https://github.com/sig9sec/gossip/actions/workflows/linux.yml/badge.svg)
+[![Dependencies](https://deps.rs/repo/github/sig9sec/gossip/status.svg)](https://deps.rs/repo/github/sig9sec/gossip)
 
 ## Gossip is a desktop client for NOSTR
 
 Nostr is an open social media protocol empowering lots of software such as this client. The experience is kind of like Twitter except that you control your own account, and you can post to many different independent places called "relays". People are finding many additional uses for NOSTR that go far beyond micro-blogging or chatting, but this client is focused on those.
 
 Nostr stands for "Notes and Other Stuff Transmitted by Relays."
+
+## About this fork
+
+Gossip was written by Mike Dilger and the contributors of <https://github.com/mikedilger/gossip>. This repository continues from the [YGGverse fork](https://github.com/YGGverse/gossip) of gossip, at its state of 14 December 2026, and is maintained by [sig9.ch](https://github.com/sig9sec). The credit for the client belongs to the original project and to that fork. The sections below describe the client as they wrote it; this one describes only what is different here.
+
+### What is different here
+
+- **Harder to take down**: a short or malformed encrypted message no longer crashes the client, a database table no longer deadlocks the first time it is used during a write, a host name in the SOCKS5 proxy setting no longer ends every relay connection, and the client exits when it is told to shut down.
+- **Dependencies kept current**: the TLS backend is chosen by build feature and the choice is honored. The database layer, the HTTP client and the crypto libraries were updated. Unmaintained crates were replaced where the code allowed it, and those that have to stay are listed with the reason in `.cargo/audit.toml`. Continuous integration lints every TLS flavor and audits the dependencies.
+- **Private messages**: a message disappears when the lifetime its sender gave it has passed, a message can be deleted for everyone in the conversation, reading a conversation marks its messages as read, and our own messages no longer count as unread.
+- **Interface fixes**: the navigation and long menus scroll instead of running off the window, a note's reactions stay inside the note, status messages no longer overlap the offline switch, and the relay lists are sorted and filtered from their menu.
+
+This fork publishes no prebuilt packages, so build it from source as described in the installation guide. Issues and pull requests for this fork go to <https://github.com/sig9sec/gossip/issues>.
 
 ## Installing and Using Gossip
 
@@ -22,8 +35,8 @@ The following features make gossip different than most other nostr clients so fa
 - **Secure Key Handling**: Gossip handles private keys as securely as reasonable (short of hardware tokens), keeping them encrypted under a passphrase on disk, requiring that passphrase on startup, and zeroing memory before freeing it. This shouldn't really be a point of difference but few other clients bother.
 - **Avoids Browser-Tech**: Gossip avoids web technologies (other than HTTP GET and WebSockets which are necessary for nostr). The web stack is huge, complex, and probably full of undiscovered vulnerabilities, presenting as a huge attack surface. This includes Javascript, the very many and ever-expanding set of web technologies built into browsers and accessible via javascript, and even HTML parsing, rendering, and CSS. This isn't just a pedantic or theoretical concern; people have already had their private key stolen from other nostr clients. We use simple OpenGL-style rendering instead. It's not as pretty but it gets the job done.
 - **Performant**: Gossip aims towards being highly performant, using the LMDB database, the rust language, and coding architectures with performance always in mind. Unless you have quite old hardware, the network speed will probably be your bottleneck.
-- **High user control**: Gossip has (at the time of writing) 70 different settings. When the right value is uncertain, I pick a reasonable default and give the user the mechanism to change it.
-- **Privacy Options**: in case someone wishes to remain secret they should use Gossip over Tor. There are many ways to make that happen and you'll have to choose one.  I recommend any of these: `QubesOS`, `Whonix`, `Tails`, `torsocks`. Gossip supports using native TLS certificates so you can configure trust for .onion sites. Gossip provides options to support privacy usage such as not loading avatars, not loading images, not necessarily sharing who you follow, etc.
+- **High user control**: Gossip has (at the time of writing) 70 different settings. When the right value is uncertain, gossip picks a reasonable default and gives you a setting to change it.
+- **Privacy Options**: in case someone wishes to remain secret they should use Gossip over Tor. There are many ways to make that happen and you have to choose one, for example `QubesOS`, `Whonix`, `Tails` or `torsocks`. Gossip supports using native TLS certificates so you can configure trust for .onion sites. Gossip provides options to support privacy usage such as not loading avatars, not loading images, not necessarily sharing who you follow, etc.
 
 ## Screenshots
 
@@ -47,7 +60,7 @@ Gossip provides multiple methods for you to moderate and curate the content that
 1. **SpamSafe Relay Designation** - When the SpamSafe setting is enabled, notes from unknown persons are only fetched from relays that you have marked as SpamSafe.
 1. **Ephemeral Relay Feeds** - "Global" relay feeds are ephemeral and the content disappears when you quit Gossip. Neither the notes nor the media are saved permanently to your computer.
 
-In the future I intend for gossip to support one of the multiple competing standards for labelling and reporting of content (the options currently are NIP-32, NIP-56, and NIP-72), but none of these are defined well enough to be useful yet IMHO. I look forward to a time when you can subscribe to a set of moderators that you trust.
+Gossip does not yet support any of the competing standards for labelling and reporting of content (the options currently are NIP-32, NIP-56, and NIP-72), because none of these is defined well enough to be useful so far.
 
 ## Technology Involved
 
@@ -68,7 +81,7 @@ MIT license ([LICENSE MIT](LICENSE.txt) or <http://opensource.org/licenses/MIT>)
 
 All contributions welcome, please check the [development guidelines](docs/DEVELOPING.md) before starting to code.
 
-Please join our [chat](https://chachi.chat/groups.0xchat.com/R2yYwhsTcKO2b65i).
+The original project has a [chat](https://chachi.chat/groups.0xchat.com/R2yYwhsTcKO2b65i).
 
 Anyone interested in replacing the GUI with something much better, or keeping it as egui but making it much better, would be greatly appreciated. The project was split into two crates (lib and bin) to make it easier to build a different UI onto the backend.
 
@@ -76,13 +89,13 @@ Any contribution intentionally submitted for inclusion in the work by you, shall
 
 ## On Nostr
 
-### The official gossip account
+### The gossip account of the original project
 
 nprofile1qqsrjerj9rhamu30sjnuudk3zxeh3njl852mssqng7z4up9jfj8yupqpzamhxue69uhhyetvv9ujumn0wd68ytnfdenx7tcpz4mhxue69uhkummnw3ezummcw3ezuer9wchszxmhwden5te0dehhxarj9ekkj6m9v35kcem9wghxxmmd9uq3xamnwvaz7tm0venxx6rpd9hzuur4vghsz8nhwden5te0dehhxarj94c82c3wwajkcmr0wfjx2u3wdejhgtcsfx2xk
 
 npub189j8y280mhezlp98ecmdzydn0r8970g4hpqpx3u9tcztynywfczqqr3tg8
 
-### Mike Dilger
+### Mike Dilger, the original author
 
 nprofile1qqswuyd9ml6qcxd92h6pleptfrcqucvvjy39vg4wx7mv9wm8kakyujgpypmhxue69uhkx6r0wf6hxtndd94k2erfd3nk2u3wvdhk6w35xs6z7qgwwaehxw309ahx7uewd3hkctcpypmhxue69uhkummnw3ezuetfde6kuer6wasku7nfvuh8xurpvdjj7qgjwaehxw309ahx7um5wf6k2tnrdakj7qgnwaehxw309ahkvenrdpskjm3wwp6kytcgr7z5j
 

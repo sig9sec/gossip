@@ -1,10 +1,10 @@
 use crate::error::{Error, ErrorKind};
 use crate::globals::GLOBALS;
 use crate::storage::{EmptyDatabase, Storage};
-use heed::types::{Bytes, Unit};
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use nostr_types::{EventKind, EventV3, Id, PublicKeyHex, TagV3, Unixtime};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // This replaces event_tci_index which didn't have the
 // reverse created_at suffix.
@@ -17,37 +17,15 @@ pub(super) const INDEXED_TAGS: [&str; 4] = ["a", "d", "p", "delegation"];
 
 // TagKey:QUOTE:TagValue:QUOTE:Created(reversed):Id -> ()
 
-static EVENT_TCI_INDEX_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut EVENT_TCI_INDEX_DB: Option<EmptyDatabase> = None;
+static EVENT_TCI_INDEX_DB: OnceLock<EmptyDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_event_tci_index(&self) -> Result<EmptyDatabase, Error> {
-        unsafe {
-            if let Some(db) = EVENT_TCI_INDEX_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = EVENT_TCI_INDEX_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = EVENT_TCI_INDEX_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Unit>()
-                    .name("event_tci_index")
-                    .create(&mut txn)?;
-                txn.commit()?;
-                EVENT_TCI_INDEX_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(
+            &EVENT_TCI_INDEX_DB,
+            Some("event_tci_index"),
+            DatabaseFlags::empty(),
+        )
     }
 
     pub async fn write_event3_tci_index<'a>(

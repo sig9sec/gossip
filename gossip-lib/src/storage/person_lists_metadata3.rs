@@ -2,45 +2,22 @@ use super::types::{PersonList1, PersonListMetadata3};
 use crate::error::{Error, ErrorKind};
 use crate::misc::Private;
 use crate::storage::{RawDatabase, Storage};
-use heed::types::Bytes;
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use speedy::{Readable, Writable};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // PersonList1 -> PersonListMetadata3 // bool is if private or not
 
-static PERSON_LISTS_METADATA3_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut PERSON_LISTS_METADATA3_DB: Option<RawDatabase> = None;
+static PERSON_LISTS_METADATA3_DB: OnceLock<RawDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_person_lists_metadata3(&self) -> Result<RawDatabase, Error> {
-        unsafe {
-            if let Some(db) = PERSON_LISTS_METADATA3_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = PERSON_LISTS_METADATA3_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = PERSON_LISTS_METADATA3_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Bytes>()
-                    // no .flags needed
-                    .name("person_lists_metadata3")
-                    .create(&mut txn)?;
-                txn.commit()?;
-                PERSON_LISTS_METADATA3_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(
+            &PERSON_LISTS_METADATA3_DB,
+            Some("person_lists_metadata3"),
+            DatabaseFlags::empty(),
+        )
     }
 
     pub(crate) fn get_person_list_metadata3(

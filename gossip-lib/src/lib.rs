@@ -20,7 +20,7 @@
 //! To use gossip-lib, depend on it in your Cargo.toml
 //!
 //! ```rust.ignore
-//! gossip-lib = { git = "https://github.com/mikedilger/gossip" }
+//! gossip-lib = { git = "https://github.com/sig9sec/gossip" }
 //! ```
 //!
 //! You may specify optional features including:
@@ -95,6 +95,7 @@ mod fetcher;
 pub use fetcher::{FetchResult, Fetcher};
 
 mod filter_set;
+pub mod tls;
 
 mod globals;
 pub use globals::{Globals, GLOBALS};
@@ -127,9 +128,11 @@ pub use pending::Pending;
 pub use pending::PendingItem;
 
 mod people;
+mod proxy;
 pub use people::{
     hash_person_list_event, FollowList, People, Person, PersonList, PersonListMetadata,
 };
+pub use proxy::split_proxy_address;
 
 mod person_relay;
 pub use person_relay::PersonRelay;
@@ -221,19 +224,8 @@ impl std::convert::TryFrom<u8> for RunState {
 pub async fn init(rapid: bool, command_mode: bool) -> Result<(), Error> {
     use std::sync::atomic::Ordering;
 
-    // Both ring and aws-lc-rs are compiled in; pick ring so TLS setup can't panic
-    // https://github.com/YGGverse/gossip/pull/9
-    #[cfg(all(
-        any(feature = "rustls-tls", feature = "rustls-tls-native"),
-        feature = "ring"
-    ))]
-    let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-    #[cfg(all(
-        any(feature = "rustls-tls", feature = "rustls-tls-native"),
-        feature = "aws-lc-rs",
-        not(feature = "ring")
-    ))]
-    let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
+    // Libraries that build their own TLS connections pick the provider up from here.
+    crate::tls::install_crypto_provider();
 
     // Initialize storage
     if !command_mode {

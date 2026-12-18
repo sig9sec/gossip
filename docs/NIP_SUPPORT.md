@@ -26,7 +26,7 @@ Because NIPs change, full support cannot be guaranteed.
 | 13  | Proof of Work                        | 0.4      | ✅ full       | Generates, shows, and uses in spam filters
 | 14  | Subject tag in text events           | 0.4      | ✅ full       | Both display and create.
 | 15  | Nostr Marketplace (for resilient mar |          | ⬛ n/a        | Out of scope for gossip
-| 17  | Private Direct Messages              | 0.11     | ✅ full       | DMs, DM groups, relay config
+| 17  | Private Direct Messages              | 0.11     | ✅ full       | DMs, DM groups, relay config; a deletion request inside a message is applied
 | 18  | Reposts                              | 0.9      | ✅ full       |
 | 19  | bech32-encoded entities              | 0.4      | ✅ full       |
 | 21  | nostr: URI scheme                    | 0.6      | ✅ full       |
@@ -47,7 +47,7 @@ Because NIPs change, full support cannot be guaranteed.
 | 37  | Draft Events                         |          | ⬜ none       |
 | 38  | User Statuses                        |          | ⬜ none       |
 | 39  | External Identities in Profiles      |          | ⬜ none       |
-| 40  | Expiration Timestamp                 |          | ⬜ none       |
+| 40  | Expiration Timestamp                 |          | 🟩 partial    | Private messages: one that has expired is not stored, and stored ones are deleted at that time
 | 42  | Authentication of clients to relays  | 0.4      | ✅ full       |
 | 44  | Versioned Encryption                 | 0.11     | ✅ full       |
 | 45  | Counting results                     |          | ⬜ none       |

@@ -25,7 +25,7 @@ pub(super) fn update(app: &mut GossipUi, _ctx: &Context, _frame: &mut eframe::Fr
     });
 
     ui.add_space(20.0);
-    ui.label("Pruning must be done from the command line when gossip is not running. See https://github.com/mikedilger/gossip/tree/master/docs/PRUNING.md");
+    ui.label("Pruning must be done from the command line when gossip is not running. See https://github.com/sig9sec/gossip/blob/master/docs/PRUNING.md");
 
     ui.add_space(20.0);
 }

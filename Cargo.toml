@@ -4,16 +4,20 @@ members = [
   "gossip-bin",
   "gossip-cache",
 ]
+# The optional video player needs the system FFmpeg and SDL2. It is built only
+# through the `video-ffmpeg` feature, never by a plain workspace build.
+exclude = ["egui-video"]
 resolver = "2"
 
 [workspace.dependencies]
-bech32 = "0.11"
-blurhash = { version = "0.2", features = [ "image" ] }
-image = { version = "0.25", features = [ "png", "jpeg" ] }
+bech32 = "0.12"
+blurhash = "0.2"
+# The defaults add an AVIF encoder and an EXR decoder that this app never uses.
+image = { version = "0.25", default-features = false, features = [ "bmp", "dds", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp" ] }
 lazy_static = "1.5"
 #nostr-types = { git = "https://github.com/mikedilger/nostr-types", rev = "e431110f5ad0a0692280ccf036e99e255837f41c", features = [ "speedy", "client", "nip46" ] }
 nostr-types = { path = "nostr-types", features = [ "speedy", "client", "nip46" ] } # I2P + IPv6 patch for linkify issues #108, #78
-paste = "1.0"
+pastey = "0.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 speedy = "0.8.7"
@@ -71,7 +75,3 @@ egui-winit = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f79
 egui_extras = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
 ecolor = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
 epaint = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
-
-[patch."https://github.com/mikedilger/egui-video"]
-egui = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }
-eframe = { git = "https://github.com/mikedilger/egui", rev = "20d9aaf91f3f792c53ce252fd8bc8cc4bdc51f78" }

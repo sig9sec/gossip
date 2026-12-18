@@ -1,47 +1,20 @@
 use crate::error::{Error, ErrorKind};
 use crate::storage::types::Relay2;
 use crate::storage::{RawDatabase, Storage};
-use heed::types::Bytes;
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use indexmap::IndexSet;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // Url -> Relay
 //   key: key!(url.0.as_bytes())
 //   val: serde_json::to_vec(relay) | serde_json::from_slice(bytes)
 
-static RELAYS2_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut RELAYS2_DB: Option<RawDatabase> = None;
+static RELAYS2_DB: OnceLock<RawDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_relays2(&self) -> Result<RawDatabase, Error> {
-        unsafe {
-            if let Some(db) = RELAYS2_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = RELAYS2_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = RELAYS2_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Bytes>()
-                    // no .flags needed
-                    .name("relays2")
-                    .create(&mut txn)?;
-                txn.commit()?;
-                RELAYS2_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(&RELAYS2_DB, Some("relays2"), DatabaseFlags::empty())
     }
 
     #[allow(dead_code)]

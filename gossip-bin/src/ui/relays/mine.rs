@@ -33,10 +33,6 @@ pub(super) fn update(app: &mut GossipUi, _ctx: &Context, _frame: &mut eframe::Fr
             }
             super::configure_list_btn(app, ui);
             btn_h_space!(ui);
-            super::relay_filter_combo(app, ui);
-            btn_h_space!(ui);
-            super::relay_sort_combo(app, ui);
-            btn_h_space!(ui);
             widgets::TextEdit::search(&app.theme, &app.assets, &mut app.relays.search)
                 .desired_width(super::SEARCH_WIDTH)
                 .show(ui);

@@ -42,8 +42,8 @@ We are storing data on your system in this directory: {}. This data is only used
         crate::ui::widgets::break_anywhere_hyperlink_to(ui, app,
             "Learn More about Nostr",
             "https://github.com/nostr-protocol/nostr");
-        ui.hyperlink_to("Legacy Source Code", app.about.homepage.clone()).on_hover_text(&app.about.homepage);
-        ui.hyperlink_to("Contribute / Feedback", app.about.contribution.clone()).on_hover_text(&app.about.contribution);
+        ui.hyperlink_to("Source Code", app.about.repository.clone()).on_hover_text(&app.about.repository);
+        ui.hyperlink_to("Contribute / Feedback", app.about.issues.clone()).on_hover_text(&app.about.issues);
 
         ui.label(RichText::new("by").text_style(TextStyle::Small));
         ui.label(RichText::new(app.about.authors.replace(':', "\n")).text_style(TextStyle::Small));

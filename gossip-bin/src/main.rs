@@ -14,7 +14,7 @@ mod unsaved_settings;
 use gossip_lib::{Error, RunState, GLOBALS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::{env, thread};
+use std::{env, thread, time::Duration};
 use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::prelude::*;
 
@@ -123,6 +123,15 @@ fn main() -> Result<(), Error> {
     // egui is most portable when it is on the main thread.
     let async_thread = thread::spawn(move || {
         GLOBALS.runtime.block_on(Box::pin(gossip_lib::run()));
+
+        // Everything is saved and all background work has stopped at this point.
+        // The window still has to close, which only happens when it is redrawn,
+        // and a hidden window may not be redrawn at all. Don't wait on it forever.
+        thread::spawn(|| {
+            thread::sleep(Duration::from_secs(5));
+            tracing::warn!("The window did not close in time, exiting anyway.");
+            std::process::exit(0);
+        });
     });
 
     // Run the UI

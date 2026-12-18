@@ -393,7 +393,19 @@ pub async fn fetch_nip11(relay_url: &str) -> Result<RelayInformationDocument, Er
         None => panic!("Relay URL has no scheme."),
     };
     let url = format!("{}://{}{}", scheme, host, uri.path());
-    let client = Client::builder()
+    // Only reassigned by the rustls-tls build
+    #[allow(unused_mut)]
+    let mut builder = Client::builder();
+    #[cfg(feature = "rustls-tls")]
+    {
+        // reqwest verifies against the certificate store of the operating system.
+        // This build instead trusts the Mozilla roots that are compiled in.
+        let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .filter_map(|root| reqwest::Certificate::from_der(root).ok());
+        builder = builder.tls_certs_only(roots);
+    }
+    let client = builder
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(60))
         .timeout(Duration::from_secs(60))

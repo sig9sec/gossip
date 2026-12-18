@@ -2,47 +2,20 @@ use crate::error::Error;
 use crate::globals::GLOBALS;
 use crate::storage::{FollowingsTable, RawDatabase, Storage, Table};
 use crate::PersonList;
-use heed::types::Bytes;
+use heed::DatabaseFlags;
 use heed::RwTxn;
 use nostr_types::{EventKind, Filter, PublicKey};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 // Pubkey -> u64
 //   key: key!(pubkey.as_bytes())
 //   val: u64.as_be_bytes();
 
-static FOF_DB_CREATE_LOCK: Mutex<()> = Mutex::new(());
-static mut FOF_DB: Option<RawDatabase> = None;
+static FOF_DB: OnceLock<RawDatabase> = OnceLock::new();
 
 impl Storage {
     pub(super) fn db_fof(&self) -> Result<RawDatabase, Error> {
-        unsafe {
-            if let Some(db) = FOF_DB {
-                Ok(db)
-            } else {
-                // Lock.  This drops when anything returns.
-                let _lock = FOF_DB_CREATE_LOCK.lock();
-
-                // In case of a race, check again
-                if let Some(db) = FOF_DB {
-                    return Ok(db);
-                }
-
-                // Create it. We know that nobody else is doing this and that
-                // it cannot happen twice.
-                let mut txn = self.env.write_txn()?;
-                let db = self
-                    .env
-                    .database_options()
-                    .types::<Bytes, Bytes>()
-                    // no .flags needed
-                    .name("wot")
-                    .create(&mut txn)?;
-                txn.commit()?;
-                FOF_DB = Some(db);
-                Ok(db)
-            }
-        }
+        self.table(&FOF_DB, Some("wot"), DatabaseFlags::empty())
     }
 
     // Write fof

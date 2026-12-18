@@ -6,9 +6,11 @@ cd "$(realpath "$(dirname "$0")")" # cwd is now packaging/flatpak
 
 mkdir -p .build-tmp
 
-# Get flatpak-cargo-generator.py
+# Get flatpak-cargo-generator.py, pinned to a commit so that the script cannot
+# change under us. To update it, resolve the new commit of the file on GitHub
+# and replace the one below.
 if [ ! -x flatpak-cargo-generator.py ] ; then
-    wget "https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py"
+    wget "https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py"
     chmod a+x flatpak-cargo-generator.py
 fi
 

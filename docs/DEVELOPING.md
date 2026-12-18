@@ -71,13 +71,28 @@ Storage migrations need to reference the old type. Sometimes it is tempting to h
 Before issuing a Pull Request, please run and make pass:
 
 ````bash
-cargo clippy
+cargo fmt --all -- --check
+cargo fmt --manifest-path egui-video/Cargo.toml -- --check
+RUSTFLAGS=-Dwarnings cargo clippy --locked --all-targets
+cargo test --locked
+cargo audit
 ````
 
-and then
+The vendored video player is formatted separately because it is excluded
+from the workspace.
+
+The TLS backend is chosen with cargo features, and each choice compiles
+different code. Lint the other flavors the same way, for example:
 
 ````bash
-cargo fmt
+RUSTFLAGS=-Dwarnings cargo clippy --locked --all-targets --no-default-features --features native-tls
+RUSTFLAGS=-Dwarnings cargo clippy --locked --all-targets --no-default-features --features rustls-tls,ring
 ````
+
+`cargo audit` fails on a vulnerability in `Cargo.lock` unless `.cargo/audit.toml`
+accepts it and says why. To accept one, add its id there with the reason and with
+what would make the entry obsolete.
+
+Continuous integration runs these checks; see `.github/workflows/linux.yml`.
 
 Avoid branches that have a lot of commits that are messed up, but happen to end up in a good state due to the last commit.  If you have a branch like this, create a new branch and one-by-one create a series of commits, each one a single logical step, each one compiling, each one passing clippy and rustfmt, each one documented, and each one doing something useful, such that this series of commits ends up where you originally got to (or somewhere even better). This not only makes it much easier to evaluate the PR, but it makes it possible to revert logical units later on if anything needs to be reverted, without necessarily reverting the entire branch.

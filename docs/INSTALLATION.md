@@ -2,6 +2,12 @@
 
 ## Release Builds
 
+This fork does not publish prebuilt packages. The release files and package
+manager entries listed below come from the upstream project and do not
+include the changes of this fork. Build from source instead, as described
+under [Building from Source](#building-from-source). The scripts in the
+`packaging/` directory build the same package formats from a checkout.
+
 - **Linux (Debian)**: See the [releases](https://github.com/mikedilger/gossip/releases) area for a file named something like `gossip-VERSION-ARCH.deb`
 - **Linux (AppImage)**: See the [releases](https://github.com/mikedilger/gossip/releases) area for a file named something like `gossip-VERSION.AppImage`
 - **Linux (Flatpak)**: See the [releases](https://github.com/mikedilger/gossip/releases) area for a file named something like `gossip-VERSION.flatpak`
@@ -59,7 +65,7 @@ brew install cmake sdl2 pkg-config ffmpeg
 ### Step 3 - Clone this Repository
 
 ````bash
-git clone https://github.com/mikedilger/gossip
+git clone https://github.com/sig9sec/gossip
 ````
 
 ### Step 4 - Compile

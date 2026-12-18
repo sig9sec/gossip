@@ -7,9 +7,8 @@ pub struct About {
     pub version: String,
     pub description: String,
     pub authors: String,
-    //pub repository: String,
-    pub homepage: String,
-    pub contribution: String,
+    pub repository: String,
+    pub issues: String,
     pub license: String,
     pub storage_path: String,
 }
@@ -38,12 +37,11 @@ impl About {
             version,
             description: env!("CARGO_PKG_DESCRIPTION").to_string(),
             authors: format!(
-                "{}\nYGGverse developers (github.com/YGGverse)",
+                "{}\nYGGverse developers\nsig9.ch (this fork)",
                 env!("CARGO_PKG_AUTHORS")
-            ), // @TODO
-            //repository: env!("CARGO_PKG_REPOSITORY").to_string(),
-            homepage: env!("CARGO_PKG_HOMEPAGE").to_string(),
-            contribution: "https://github.com/YGGverse/gossip".to_string(), // @TODO
+            ),
+            repository: env!("CARGO_PKG_REPOSITORY").to_string(),
+            issues: format!("{}/issues", env!("CARGO_PKG_REPOSITORY")),
             license: env!("CARGO_PKG_LICENSE").to_string(),
             storage_path: data_dir,
         }

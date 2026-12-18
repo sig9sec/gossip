@@ -1,7 +1,7 @@
 use super::{base64flex, PrivateKey};
 use crate::{Error, PublicKey};
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use base64::Engine;
+use cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use rand::{Rng, RngExt};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
@@ -173,7 +173,7 @@ impl PrivateKey {
         };
 
         let ciphertext = cbc::Encryptor::<aes::Aes256>::new(&shared_secret.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(plaintext);
+            .encrypt_padded_vec::<Pkcs7>(plaintext);
 
         shared_secret.zeroize();
 
@@ -196,11 +196,13 @@ impl PrivateKey {
         let iv_vec: Vec<u8> = base64flex()
             .decode(parts[1])
             .map_err(Error::BadEncryptedMessageBase64)?;
-        let iv: [u8; 16] = iv_vec.try_into().unwrap();
+
+        // Ciphertexts arrive in events that anyone can send.
+        let iv: [u8; 16] = iv_vec.try_into().map_err(|_| Error::BadEncryptedMessage)?;
 
         let mut shared_secret = self.shared_secret_nip04(other);
         let plaintext = cbc::Decryptor::<aes::Aes256>::new(&shared_secret.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(&ciphertext)?;
+            .decrypt_padded_vec::<Pkcs7>(&ciphertext)?;
 
         shared_secret.zeroize();
 
@@ -220,7 +222,7 @@ impl PrivateKey {
         let mut new_plaintext;
 
         let encrypt = |plaintext: &[u8]| -> String {
-            use chacha20::cipher::StreamCipher;
+            use chacha20::cipher::{KeyIvInit, StreamCipher};
             let mut shared_secret = self.shared_secret_nip44_v1(other);
             let mut output: Vec<u8> = Vec::with_capacity(1 + 24 + plaintext.len());
             output.resize(1 + 24, 0);
@@ -230,7 +232,8 @@ impl PrivateKey {
                 None => rand::rng().fill_bytes(&mut output[1..=24]),
             }
             output.extend(plaintext); // Plaintext (will encrypt in place)
-            let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), output[1..=24].into());
+            let nonce: [u8; 24] = output[1..25].try_into().unwrap();
+            let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), &nonce.into());
             shared_secret.zeroize();
             cipher.apply_keystream(&mut output[25..]);
             base64flex().encode(output)
@@ -270,22 +273,32 @@ impl PrivateKey {
         ciphertext: &str,
         padded: bool,
     ) -> Result<Vec<u8>, Error> {
-        use chacha20::cipher::StreamCipher;
+        use chacha20::cipher::{KeyIvInit, StreamCipher};
         let mut shared_secret = self.shared_secret_nip44_v1(other);
         let bytes = base64flex()
             .decode(ciphertext)
             .map_err(Error::BadEncryptedMessageBase64)?;
+
+        // The payload holds a version byte and a 24-byte nonce before the ciphertext.
+        // Ciphertexts arrive in events that anyone can send.
+        if bytes.len() < 25 {
+            return Err(Error::BadEncryptedMessage);
+        }
         if bytes[0] != 1 {
             return Err(Error::UnknownCipherVersion(bytes[0]));
         }
         let mut output: Vec<u8> = Vec::with_capacity(bytes[25..].len());
         output.extend(&bytes[25..]);
 
-        let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), bytes[1..=24].into());
+        let nonce: [u8; 24] = bytes[1..25].try_into().unwrap();
+        let mut cipher = chacha20::XChaCha20::new(&shared_secret.into(), &nonce.into());
         shared_secret.zeroize();
         cipher.apply_keystream(&mut output);
 
         if padded {
+            if output.len() < 4 {
+                return Err(Error::BadEncryptedMessage);
+            }
             let len = u32::from_be_bytes(output[0..4].try_into().unwrap());
             if 4 + len as usize > output.len() {
                 return Err(Error::OutOfRange(len as usize));
@@ -318,6 +331,89 @@ impl PrivateKey {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    // Ciphertexts arrive in events that anyone can send. Malformed ones must be
+    // rejected with an error and never panic.
+    #[test]
+    fn test_malformed_ciphertexts_do_not_panic() {
+        let private_key = PrivateKey::mock();
+        let other_public_key = PublicKey::mock();
+
+        let malformed = [
+            // empty
+            "",
+            // not base64
+            "?????",
+            // NIP-44 v2 version byte only
+            "Ag==",
+            // NIP-44 v1 version byte only
+            "AQ==",
+            // NIP-44 v1 version byte, nonce too short for the ciphertext
+            "AQQ=",
+            // 32 bytes, no room for a MAC
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            // NIP-04 with a one byte IV
+            "AAAA?iv=AA",
+            // NIP-04 with an 18 byte IV
+            "AAAAAAAAAAAAAAAAAAAA?iv=AAAAAAAAAAAAAAAAAAAAAAAA",
+        ];
+
+        for ciphertext in malformed {
+            let nip04 = private_key.decrypt_nip04(&other_public_key, ciphertext);
+            assert!(nip04.is_err(), "nip04 accepted {ciphertext:?}");
+
+            let nip44 = private_key.decrypt_nip44(&other_public_key, ciphertext);
+            assert!(nip44.is_err(), "nip44 accepted {ciphertext:?}");
+
+            let detected = private_key.decrypt(&other_public_key, ciphertext);
+            assert!(detected.is_err(), "decrypt accepted {ciphertext:?}");
+        }
+    }
+
+    // Gossip saves a gift wrap before it unwraps it, and unwraps it again every time
+    // the direct message list is drawn. A malformed wrap has to be an error, not a
+    // panic, or it would crash the client again on every start.
+    #[tokio::test]
+    async fn test_malformed_giftwrap_is_rejected() {
+        use crate::{Event, EventKind, Id, Identity, Signature, Tag, Unixtime};
+
+        let identity = Identity::from_private_key(PrivateKey::generate(), "pass", 13).unwrap();
+        let our_pubkey = identity.public_key().unwrap();
+
+        for content in [
+            "Ag==",
+            "AQ==",
+            "",
+            "AAAAAAAAAAAAAAAAAAAA?iv=AAAAAAAAAAAAAAAAAAAAAAAA",
+        ] {
+            let event = Event {
+                id: Id([0; 32]),
+                pubkey: PublicKey::mock(),
+                created_at: Unixtime(0),
+                kind: EventKind::GiftWrap,
+                tags: vec![Tag::new(&["p", &our_pubkey.as_hex_string()])],
+                content: content.to_owned(),
+                sig: Signature::zeroes(),
+            };
+
+            let rumor = identity.unwrap_giftwrap(&event).await;
+            assert!(
+                rumor.is_err(),
+                "gift wrap with content {content:?} was accepted"
+            );
+
+            // The same content in a legacy direct message
+            let dm = Event {
+                kind: EventKind::EncryptedDirectMessage,
+                ..event
+            };
+            let plaintext = identity.decrypt_event_contents(&dm).await;
+            assert!(
+                plaintext.is_err(),
+                "direct message with content {content:?} was accepted"
+            );
+        }
+    }
 
     #[test]
     fn test_privkey_nip04() {

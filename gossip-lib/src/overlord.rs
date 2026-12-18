@@ -32,7 +32,7 @@ use nostr_types::{
 };
 use rand::RngExt;
 use regex::Regex;
-use reqwest::{Client, Proxy};
+use reqwest::Proxy;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -1568,6 +1568,18 @@ impl Overlord {
             }
         };
 
+        // One of our private messages is deleted on the other side as well. What is
+        // inside it is read here, before the deletion below removes our copy of it.
+        let private_message = match GLOBALS.db().read_event(id)? {
+            Some(event) if event.kind == EventKind::GiftWrap => {
+                match GLOBALS.identity.unwrap_giftwrap(&event).await {
+                    Ok(rumor) => Some(rumor.into_event_with_bad_signature()),
+                    Err(_) => None,
+                }
+            }
+            _ => None,
+        };
+
         let mut tags: Vec<Tag> = vec![ParsedTag::Event {
             id,
             recommended_relay_url: None,
@@ -1620,6 +1632,29 @@ impl Overlord {
                 },
             }],
         );
+
+        // The others in the conversation learn of the deletion through a request
+        // that is wrapped and addressed like the message was (NIP-17).
+        if let Some(message) = private_message {
+            let deletions =
+                crate::post::prepare_private_message_deletion(public_key, &message).await?;
+            for (event, _) in &deletions {
+                crate::process::process_new_event(event, None, None, false, false).await?;
+            }
+            for (event, relay_urls) in deletions {
+                manager::run_jobs_on_all_relays(
+                    relay_urls,
+                    vec![RelayJob {
+                        reason: RelayConnectionReason::PostEvent,
+                        payload: ToMinionPayload {
+                            job_id: rand::random::<u64>(),
+                            detail: ToMinionPayloadDetail::PostEvents(vec![event]),
+                        },
+                    }],
+                );
+            }
+            GLOBALS.feed.sync_recompute();
+        }
 
         Ok(())
     }
@@ -4217,12 +4252,12 @@ impl Overlord {
             tracing::debug!(
                 "Begin proxied ({socks5_proxy_address}) overlord::zap_start connection to `{url}`..."
             );
-            Client::builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
+            crate::tls::client_builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
         } else {
             tracing::debug!(
                 "Begin direct overlord::zap_start connection to `{url}`..."
             );
-            Client::builder()
+            crate::tls::client_builder()
         }
         .timeout(std::time::Duration::new(15, 0))
         .gzip(true)
@@ -4428,13 +4463,14 @@ impl Overlord {
                 "Begin proxied ({socks5_proxy_address}) overlord::zap connection to `{}`...",
                 url.as_str()
             );
-            Client::builder().proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
+            crate::tls::client_builder()
+                .proxy(Proxy::all(format!("socks5h://{socks5_proxy_address}"))?)
         } else {
             tracing::debug!(
                 "Begin direct overlord::zap connection to `{}`...",
                 url.as_str()
             );
-            Client::builder()
+            crate::tls::client_builder()
         }
         .timeout(std::time::Duration::new(15, 0))
         .gzip(true)
