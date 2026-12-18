@@ -1,11 +1,12 @@
+use super::AboveOrBelow;
 use eframe::{
     egui::{
-        CornerRadius, Margin, Rect, Response, Sense, Stroke, TextStyle, WidgetInfo, WidgetText,
-        WidgetType,
+        CornerRadius, Margin, Rect, Response, Role, Sense, Stroke, TextStyle, WidgetInfo,
+        WidgetText,
     },
     epaint::PathShape,
 };
-use egui_winit::egui::{self, vec2, AboveOrBelow, Align2, Id, Ui, Vec2};
+use egui_winit::egui::{self, vec2, Align2, Id, Ui, Vec2};
 
 use crate::ui::{GossipUi, Theme};
 
@@ -73,7 +74,7 @@ impl<'a> MoreMenuButton<'a> {
     }
 
     fn calc_min_width(&self, ui: &Ui) -> f32 {
-        let galley = ui.fonts(|f| {
+        let galley = ui.fonts_mut(|f| {
             f.layout_no_wrap(
                 self.text.text().into(),
                 egui::TextStyle::Body.resolve(ui.style()),
@@ -137,7 +138,7 @@ impl<'a> MoreMenuSubMenu<'a> {
     }
 
     fn calc_min_width(&self, ui: &Ui) -> f32 {
-        let galley = ui.fonts(|f| {
+        let galley = ui.fonts_mut(|f| {
             f.layout_no_wrap(
                 self.title.text().into(),
                 egui::TextStyle::Body.resolve(ui.style()),
@@ -192,14 +193,14 @@ impl<'a> MoreMenuSubMenu<'a> {
         // process action
         let (pivot, fixed_pos) =
             // try to the right first
-            if (response.rect.right() + min_space) < ui.ctx().screen_rect().right() {
-                if response.rect.top() < ui.ctx().screen_rect().center().y {
+            if (response.rect.right() + min_space) < ui.ctx().viewport_rect().right() {
+                if response.rect.top() < ui.ctx().viewport_rect().center().y {
                     (Align2::LEFT_TOP, response.rect.right_top() + vec2(-SPACE, -INNER_MARGIN.top as f32))
                 } else {
                     (Align2::LEFT_BOTTOM, response.rect.right_bottom() + vec2(-SPACE, INNER_MARGIN.bottom as f32))
                 }
             } else {
-                if response.rect.top() < ui.ctx().screen_rect().center().y {
+                if response.rect.top() < ui.ctx().viewport_rect().center().y {
                     (Align2::RIGHT_TOP, response.rect.left_top() + vec2(SPACE, -INNER_MARGIN.top as f32))
                 } else {
                     (Align2::RIGHT_BOTTOM, response.rect.left_bottom() + vec2(SPACE, INNER_MARGIN.bottom as f32))
@@ -208,7 +209,7 @@ impl<'a> MoreMenuSubMenu<'a> {
 
         // How tall the submenu can be without running off the window. It grows down from a
         // top pivot and up from a bottom one.
-        let viewport = ui.ctx().screen_rect();
+        let viewport = ui.ctx().viewport_rect();
         let room = match pivot {
             Align2::LEFT_TOP | Align2::RIGHT_TOP => viewport.bottom() - fixed_pos.y,
             Align2::LEFT_BOTTOM | Align2::RIGHT_BOTTOM => fixed_pos.y - viewport.top(),
@@ -330,7 +331,7 @@ impl<'a> MoreMenuSwitch<'a> {
     }
 
     fn calc_min_width(&self, ui: &Ui) -> f32 {
-        let galley = ui.fonts(|f| {
+        let galley = ui.fonts_mut(|f| {
             f.layout_no_wrap(
                 self.text.text().into(),
                 egui::TextStyle::Body.resolve(ui.style()),
@@ -786,7 +787,7 @@ impl MoreMenu {
 }
 
 fn select_above_or_below(ui: &mut Ui, pos: egui::Pos2) -> AboveOrBelow {
-    let center = ui.ctx().screen_rect().center();
+    let center = ui.ctx().viewport_rect().center();
     if pos.y > center.y {
         AboveOrBelow::Above
     } else {
@@ -795,7 +796,7 @@ fn select_above_or_below(ui: &mut Ui, pos: egui::Pos2) -> AboveOrBelow {
 }
 
 fn select_pivot(ui: &mut Ui, pos: egui::Pos2, above_or_below: AboveOrBelow) -> Align2 {
-    let center = ui.ctx().screen_rect().center();
+    let center = ui.ctx().viewport_rect().center();
     if pos.x > center.x {
         match above_or_below {
             AboveOrBelow::Above => Align2::RIGHT_BOTTOM,
@@ -831,7 +832,7 @@ fn draw_menu_button(
 
     // interact
     let (rect, mut response) = ui.allocate_at_least(desired_size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), title.text()));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), title.text()));
     let state = super::interact_widget_state(ui, &response);
     let state = match state {
         super::WidgetState::Default => {

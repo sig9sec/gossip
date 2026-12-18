@@ -544,7 +544,7 @@ fn render_note_maybe_fake(
         threaded,
     } = feed_note_params;
 
-    let screen_rect = ctx.input(|i| i.screen_rect); // Rect
+    let screen_rect = ctx.input(|i| i.viewport_rect()); // Rect
     let pos2 = ui.next_widget_position();
 
     let is_main_event: bool = {

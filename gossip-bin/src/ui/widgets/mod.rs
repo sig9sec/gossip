@@ -1,5 +1,12 @@
 mod avatar;
 
+/// The side of a widget on which a popup is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AboveOrBelow {
+    Above,
+    Below,
+}
+
 pub(crate) use avatar::{paint_avatar, paint_avatar_only, AvatarSize};
 
 mod button;
@@ -131,11 +138,11 @@ fn show_title(ui: &mut Ui, title: LayoutJob) {
 
 /// Create a label which truncates after max_width
 pub fn truncated_label(ui: &mut Ui, text: impl Into<WidgetText>, max_width: f32) -> Response {
-    let mut job = text.into().into_layout_job(
+    let mut job = std::sync::Arc::unwrap_or_clone(text.into().into_layout_job(
         ui.style(),
         FontSelection::Default,
         ui.layout().vertical_align(),
-    );
+    ));
     job.sections.first_mut().unwrap().format.color =
         ui.visuals().widgets.noninteractive.fg_stroke.color;
     job.wrap.break_anywhere = true;
@@ -143,7 +150,7 @@ pub fn truncated_label(ui: &mut Ui, text: impl Into<WidgetText>, max_width: f32)
     job.wrap.max_rows = 1;
 
     // new way of creating a galley since the above only creates a job now
-    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
 
     // the only way to force egui to respect all our above settings
     // is to pass in the galley directly
@@ -283,11 +290,11 @@ pub fn break_anywhere_hyperlink_to(
     let widget_string = widget.text().to_string();
     let url_string = url.to_string();
 
-    let mut job = widget.into_layout_job(
+    let mut job = std::sync::Arc::unwrap_or_clone(widget.into_layout_job(
         ui.style(),
         FontSelection::Default,
         ui.layout().vertical_align(),
-    );
+    ));
     job.wrap.break_anywhere = true;
     if url_string == widget_string {
         ui.hyperlink_to(job, url)

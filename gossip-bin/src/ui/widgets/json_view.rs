@@ -68,7 +68,8 @@ fn layout_job(text: &str, format_of: impl Fn(Kind) -> TextFormat) -> LayoutJob {
     for (byte_range, kind) in runs(text) {
         job.sections.push(LayoutSection {
             leading_space: 0.0,
-            byte_range,
+            byte_range: byte_range.start.into()..byte_range.end.into(),
+            wrap_indent: 0.0,
             format: format_of(kind),
         });
     }
@@ -213,11 +214,15 @@ mod tests {
         let text = r#"{"a": 1}"#;
         let job = layout_job(text, |_| format.clone());
         assert_eq!(job.text, text);
-        let ranges: Vec<Range<usize>> = job.sections.iter().map(|s| s.byte_range.clone()).collect();
+        let ranges: Vec<Range<usize>> = job
+            .sections
+            .iter()
+            .map(|s| s.byte_range.start.into()..s.byte_range.end.into())
+            .collect();
         assert_eq!(ranges, vec![0..1, 1..4, 4..6, 6..7, 7..8]);
-        for section in &job.sections {
-            assert!(text.is_char_boundary(section.byte_range.start));
-            assert!(text.is_char_boundary(section.byte_range.end));
+        for range in &ranges {
+            assert!(text.is_char_boundary(range.start));
+            assert!(text.is_char_boundary(range.end));
         }
     }
 

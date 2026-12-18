@@ -142,13 +142,15 @@ impl<'t> TextEdit<'t> {
                 false => egui::widgets::TextEdit::singleline(self.text),
                 true => egui::widgets::TextEdit::multiline(self.text),
             }
-            .frame(false)
+            // The text field draws no frame of its own (this widget paints one), but it has
+            // to keep the text inside the margin.
+            .frame(egui::Frame::NONE.inner_margin(margin))
             .password(self.password)
-            .hint_text(self.hint_text.clone())
-            .margin(margin); // set margin
+            .hint_text(self.hint_text.clone());
 
             if let Some(width) = self.desired_width {
-                inner = inner.desired_width(width);
+                // The width is that of the text area; the margin is added around it.
+                inner = inner.desired_width(width + margin.sum().x);
             }
 
             if let Some(color) = self.text_color {
@@ -158,7 +160,8 @@ impl<'t> TextEdit<'t> {
             // ---- show inner ----
             let output = inner.show(ui);
             let response = &output.response;
-            let frame_rect = response.rect + margin;
+            // The margin is the frame's inner margin, so the response covers the whole field.
+            let frame_rect = response.rect;
 
             // ---- draw frame ----
             {
@@ -231,16 +234,20 @@ impl<'t> TextEdit<'t> {
                     let rect = Rect::from_center_size(
                         frame_rect.left_center()
                             + vec2(((MARGIN.left + pre_space) / 2).into(), 0.0),
-                        symbol.size_vec2() / (assets::SVG_OVERSAMPLE + ui.ctx().zoom_factor()),
+                        symbol.resolution_vec2()
+                            / (assets::SVG_OVERSAMPLE + ui.ctx().zoom_factor()),
                     );
-                    egui::Image::from_texture(SizedTexture::new(symbol.id(), symbol.size_vec2()))
-                        .fit_to_exact_size(rect.size())
-                        .tint(if self.theme.dark_mode {
-                            self.theme.neutral_500()
-                        } else {
-                            self.theme.neutral_400()
-                        })
-                        .paint_at(ui, rect);
+                    egui::Image::from_texture(SizedTexture::new(
+                        symbol.id(),
+                        symbol.resolution_vec2(),
+                    ))
+                    .fit_to_exact_size(rect.size())
+                    .tint(if self.theme.dark_mode {
+                        self.theme.neutral_500()
+                    } else {
+                        self.theme.neutral_400()
+                    })
+                    .paint_at(ui, rect);
                 }
             }
 
@@ -327,7 +334,7 @@ impl<'t> TextEdit<'t> {
 impl Widget for TextEdit<'_> {
     fn ui(self, ui: &mut egui_winit::egui::Ui) -> egui_winit::egui::Response {
         let output = self.show(ui);
-        output.response
+        output.response.response
     }
 }
 

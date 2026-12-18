@@ -308,7 +308,7 @@ pub(super) fn update(
                                     let menu = widgets::MoreMenu::bubble(
                                         ui.auto_id_with(person.pubkey),
                                         vec2(100.0, 0.0),
-                                        vec2(100.0, ctx.available_rect().height()),
+                                        vec2(100.0, ctx.viewport_rect().height()),
                                     );
                                     let mut items: Vec<MoreMenuItem> = Vec::new();
 
@@ -458,7 +458,7 @@ fn render_add_contact_popup(
         widgets::show_contact_search(
             ui,
             app,
-            egui::AboveOrBelow::Below,
+            widgets::AboveOrBelow::Below,
             &mut output,
             &mut selected,
             app.people_list.add_contact_search_results.clone(),
@@ -786,7 +786,7 @@ pub(super) fn render_more_list_actions(
     let menu = widgets::MoreMenu::bubble(
         ui.next_auto_id(),
         vec2(100.0, 0.0),
-        vec2(140.0, ui.ctx().available_rect().height()),
+        vec2(140.0, ui.ctx().viewport_rect().height()),
     );
 
     let mut items: Vec<MoreMenuItem> = Vec::new();

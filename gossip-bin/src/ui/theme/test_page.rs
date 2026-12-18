@@ -161,7 +161,10 @@ fn inner(app: &mut GossipUi, ui: &mut Ui, background: Background) {
                 0.0,
                 theme.highlight_text_format(ht),
             );
-            line(ui, WidgetText::LayoutJob(highlight_job));
+            line(
+                ui,
+                WidgetText::LayoutJob(std::sync::Arc::new(highlight_job)),
+            );
         }
     }
 

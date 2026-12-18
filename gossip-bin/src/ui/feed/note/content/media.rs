@@ -162,7 +162,7 @@ fn try_render_image(
             let size = media_scale(
                 app.media_full_width_list.contains(&url),
                 ui,
-                media.size_vec2(),
+                media.resolution_vec2(),
             );
 
             // render the image with a nice frame around it
@@ -254,20 +254,13 @@ fn try_render_video(
         }
         MediaLoadingResult::Ready(player_ref) => {
             if let Ok(mut player) = player_ref.try_borrow_mut() {
-                let size = media_scale(
-                    show_full_width,
-                    ui,
-                    Vec2 {
-                        x: player.width as f32,
-                        y: player.height as f32,
-                    },
-                );
+                let size = media_scale(show_full_width, ui, player.size);
 
                 // show the player
                 if !show_full_width {
                     player.stop();
                 }
-                let response = player.ui(ui, [size.x, size.y]);
+                let response = player.ui(ui, size);
 
                 // stop the player when it scrolls out of view
                 if !ui.is_rect_visible(response.rect) {
@@ -325,12 +318,12 @@ fn media_scale(show_full_width: bool, ui: &Ui, media_size: Vec2) -> Vec2 {
     let ui_max = if show_full_width {
         Vec2::new(
             ui.available_width() * 0.9,
-            ui.ctx().screen_rect().height() * 0.9,
+            ui.ctx().viewport_rect().height() * 0.9,
         )
     } else {
         Vec2::new(
             ui.available_width() / 2.0,
-            ui.ctx().screen_rect().height() / 3.0,
+            ui.ctx().viewport_rect().height() / 3.0,
         )
     };
 

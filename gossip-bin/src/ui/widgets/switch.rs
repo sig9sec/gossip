@@ -163,7 +163,7 @@ pub fn switch_custom_at(
         response
     };
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *value, "")
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, "")
     });
 
     if ui.is_rect_visible(rect) {
@@ -237,12 +237,7 @@ fn interact(
 
     let text = label.unwrap_or("".into());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
-            ui.is_enabled(),
-            *value,
-            text.text(),
-        )
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, text.text())
     });
 
     (state, response)

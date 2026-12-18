@@ -1,4 +1,5 @@
 use super::FeedNoteParams;
+use crate::ui::widgets::AboveOrBelow;
 use crate::ui::widgets::{Button, InformationPopup, MoreMenuButton, MoreMenuItem};
 use crate::ui::{widgets, you, FeedKind, GossipUi, HighlightType, Label, Page, Sense, Theme};
 use eframe::egui;
@@ -7,7 +8,7 @@ use egui::containers::CollapsingHeader;
 use egui::{Align, Context, Key, Layout, Modifiers, RichText, Ui};
 use egui_winit::egui::text::{CCursor, CCursorRange};
 use egui_winit::egui::text_edit::TextEditOutput;
-use egui_winit::egui::{vec2, AboveOrBelow, Id};
+use egui_winit::egui::{vec2, Id};
 use gossip_lib::blossom::PostMeta;
 use gossip_lib::comms::ToOverlordMessage;
 use gossip_lib::{DmChannel, PersonTable, Relay, Table, GLOBALS};
@@ -194,7 +195,7 @@ fn dm_posting_area(
     ui: &mut Ui,
     dm_channel: &DmChannel,
 ) {
-    let compose_area_id: egui::Id = egui::Id::new("compose_area");
+    let compose_area_id: egui::Id = egui::Id::unique("compose_area");
     let mut send_now: bool = false;
 
     let (bg_color, text_color, text, tooltip_text) = if dm_channel.can_use_nip17() {
@@ -228,10 +229,13 @@ fn dm_posting_area(
 
     // Text area
     let theme = app.theme;
-    let mut layouter = |ui: &Ui, text: &str, wrap_width: f32| {
-        let mut layout_job = textarea_highlighter(theme, text.to_owned(), Vec::new());
+    let mut layouter = |ui: &Ui,
+                        text: &dyn egui_winit::egui::TextBuffer,
+                        wrap_width: f32|
+     -> std::sync::Arc<egui_winit::egui::Galley> {
+        let mut layout_job = textarea_highlighter(theme, text.as_str().to_owned(), Vec::new());
         layout_job.wrap.max_width = wrap_width;
-        ui.fonts(|f| f.layout_job(layout_job))
+        ui.fonts_mut(|f| f.layout_job(layout_job))
     };
 
     if app.dm_draft_data.include_subject {
@@ -479,10 +483,10 @@ fn dm_posting_area(
 fn real_posting_area(app: &mut GossipUi, ctx: &Context, ui: &mut Ui) {
     // Maybe render post we are replying to or reposting
 
-    let compose_area_id: egui::Id = egui::Id::new("compose_area");
+    let compose_area_id: egui::Id = egui::Id::unique("compose_area");
     let mut send_now: bool = false;
 
-    let screen_rect = ctx.input(|i| i.screen_rect);
+    let screen_rect = ctx.input(|i| i.viewport_rect());
     let window_height = screen_rect.max.y - screen_rect.min.y;
 
     app.vert_scroll_area()
@@ -514,7 +518,10 @@ fn real_posting_area(app: &mut GossipUi, ctx: &Context, ui: &mut Ui) {
             if app.draft_data.repost.is_none() {
                 // Text area
                 let theme = app.theme;
-                let mut layouter = |ui: &Ui, text: &str, wrap_width: f32| {
+                let mut layouter = |ui: &Ui,
+                                   text: &dyn egui_winit::egui::TextBuffer,
+                                   wrap_width: f32|
+                 -> std::sync::Arc<egui_winit::egui::Galley> {
                     let interests = app
                         .draft_data
                         .replacements
@@ -522,10 +529,10 @@ fn real_posting_area(app: &mut GossipUi, ctx: &Context, ui: &mut Ui) {
                         .cloned()
                         .collect::<Vec<String>>();
 
-                    let mut layout_job = textarea_highlighter(theme, text.to_owned(), interests);
+                    let mut layout_job = textarea_highlighter(theme, text.as_str().to_owned(), interests);
                     layout_job.wrap.max_width = wrap_width;
 
-                    ui.fonts(|f| f.layout_job(layout_job))
+                    ui.fonts_mut(|f| f.layout_job(layout_job))
                 };
 
                 if app.draft_data.include_subject {
@@ -612,13 +619,15 @@ fn real_posting_area(app: &mut GossipUi, ctx: &Context, ui: &mut Ui) {
                         egui::TextEdit::load_state(ctx, compose_area_id).unwrap_or_default();
                     let ccursor_range = text_edit_state.cursor.char_range().unwrap_or_default();
                     let cpos = ccursor_range.primary.index;
-                    if cpos <= app.draft_data.draft.len() {
+                    if cpos <= egui::text::CharIndex(app.draft_data.draft.len()) {
                         if let Some(captures) =
                             GLOBALS.tagging_regex.captures(&app.draft_data.draft)
                         {
                             if let Some(mat) = captures.get(1) {
                                 // cursor must be within match
-                                if cpos >= mat.start() && cpos <= mat.end() {
+                                if cpos >= egui::text::CharIndex(mat.start())
+                                    && cpos <= egui::text::CharIndex(mat.end())
+                                {
                                     // only search if this is not already a replacement
                                     if !app.draft_data.replacements.contains_key(
                                         &app.draft_data.draft[mat.start() - 1..mat.end()],
@@ -948,8 +957,8 @@ fn show_tagging_result(
                 let cpos = pos + name.len();
                 let mut state = output.state.clone();
                 let mut ccrange = CCursorRange::default();
-                ccrange.primary.index = cpos;
-                ccrange.secondary.index = cpos;
+                ccrange.primary.index = egui::text::CharIndex(cpos);
+                ccrange.secondary.index = egui::text::CharIndex(cpos);
                 state.cursor.set_char_range(Some(ccrange));
                 state.store(ui.ctx(), output.response.id);
 
@@ -982,13 +991,16 @@ fn calc_tag_hovers(ui: &mut Ui, app: &mut GossipUi, output: &TextEditOutput) {
         for (pos, pat) in output.galley.job.text.match_indices(&pat) {
             let popup_id = ui.auto_id_with(pos);
             // find the rect that covers the replacement
-            let ccstart = CCursor::new(pos);
+            let mut ccstart = CCursor::new(pos);
             let ccend = CCursor::new(pos + pat.len());
-            let mut cstart = output.galley.from_ccursor(ccstart);
-            cstart.pcursor.prefer_next_row = true;
-            let cend = output.galley.from_ccursor(ccend);
-            let start_rect = output.galley.pos_from_cursor(&cstart);
-            let end_rect = output.galley.pos_from_cursor(&cend);
+            // Start on the next row if the start is at the end of a row.
+            ccstart.prefer_next_row = true;
+            let start_rect = output
+                .galley
+                .pos_from_layout_cursor(&output.galley.layout_from_cursor(ccstart));
+            let end_rect = output
+                .galley
+                .pos_from_layout_cursor(&output.galley.layout_from_cursor(ccend));
             let interact_rect = egui::Rect::from_two_pos(
                 output.galley_pos + start_rect.left_top().to_vec2(),
                 output.galley_pos + end_rect.right_bottom().to_vec2(),

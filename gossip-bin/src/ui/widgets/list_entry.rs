@@ -107,13 +107,13 @@ pub(crate) fn paint_hline(ui: &mut Ui, rect: &Rect, y_pos: f32) {
 }
 
 pub(crate) fn text_to_galley(ui: &mut Ui, text: WidgetText, align: Align) -> Arc<Galley> {
-    let mut job = text.into_layout_job(
+    let mut job = std::sync::Arc::unwrap_or_clone(text.into_layout_job(
         ui.style(),
         FontSelection::Default,
         ui.layout().vertical_align(),
-    );
+    ));
     job.halign = align;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(crate) fn text_to_galley_max_width(
@@ -122,16 +122,16 @@ pub(crate) fn text_to_galley_max_width(
     align: Align,
     max_width: f32,
 ) -> Arc<Galley> {
-    let mut job = text.into_layout_job(
+    let mut job = std::sync::Arc::unwrap_or_clone(text.into_layout_job(
         ui.style(),
         FontSelection::Default,
         ui.layout().vertical_align(),
-    );
+    ));
     job.halign = align;
     job.wrap.break_anywhere = true;
     job.wrap.max_rows = 1;
     job.wrap.max_width = max_width;
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(crate) fn allocate_text_at(
@@ -186,7 +186,7 @@ pub(crate) fn draw_text_galley_at(
     };
     if let Some(stroke) = underline {
         let stroke = Stroke::new(stroke.width, stroke.color.gamma_multiply(0.6));
-        let line_height = ui.fonts(|f| f.row_height(&FontId::default()));
+        let line_height = ui.fonts_mut(|f| f.row_height(&FontId::default()));
         let painter = ui.painter();
         painter.hline(
             rect.min.x..=rect.max.x,

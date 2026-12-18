@@ -181,7 +181,13 @@ pub(super) fn start_wizard_page(wizard_state: &mut WizardState) -> Option<Wizard
     None
 }
 
-pub(super) fn update(app: &mut GossipUi, ctx: &Context, frame: &mut eframe::Frame, wp: WizardPage) {
+pub(super) fn update(
+    app: &mut GossipUi,
+    ctx: &Context,
+    root: &mut Ui,
+    frame: &mut eframe::Frame,
+    wp: WizardPage,
+) {
     // Update the wizard state
     app.wizard_state.update();
 
@@ -206,7 +212,7 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, frame: &mut eframe::Fram
                 margin
             })
         })
-        .show(ctx, |ui| {
+        .show(root, |ui| {
             match wp {
                 WizardPage::FollowPeople => {},
                 _ => {

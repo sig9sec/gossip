@@ -15,11 +15,11 @@ pub use default::DefaultTheme;
 pub(super) mod test_page;
 
 pub fn apply_theme(theme: &Theme, ctx: &Context) {
-    ctx.set_style(theme.get_style());
+    ctx.set_global_style(theme.get_style());
     ctx.set_fonts(theme.font_definitions());
-    let mut style: eframe::egui::Style = (*ctx.style()).clone();
+    let mut style: eframe::egui::Style = (*ctx.global_style()).clone();
     style.text_styles = theme.text_styles();
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 // note: if we store anything inside the variants, we can't use macro_rules.
@@ -685,14 +685,13 @@ pub(super) fn font_definitions() -> FontDefinitions {
                         scale: 1.22,            // This font is smaller than DejaVuSans
                         y_offset_factor: -0.18, // and too low
                         y_offset: 0.0,
-                        baseline_offset_factor: 0.0,
+                        ..Default::default()
                     },
                     #[cfg(target_os = "macos")]
                     FontTweak {
                         scale: 1.22,            // This font is smaller than DejaVuSans
                         y_offset_factor: -0.05, // and too low
                         y_offset: 0.0,
-                        baseline_offset_factor: 0.0,
                     },
                 ),
         ),
@@ -707,7 +706,7 @@ pub(super) fn font_definitions() -> FontDefinitions {
                     scale: 1.1, // make them a touch larger
                     y_offset_factor: 0.0,
                     y_offset: 0.0,
-                    baseline_offset_factor: 0.0,
+                    ..Default::default()
                 },
             ),
         ),

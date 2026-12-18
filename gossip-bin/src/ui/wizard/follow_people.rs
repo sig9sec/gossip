@@ -49,7 +49,7 @@ pub(super) fn update(app: &mut GossipUi, ctx: &Context, _frame: &mut eframe::Fra
 
     app.vert_scroll_area()
         .max_width(f32::INFINITY)
-        .max_height(ctx.screen_rect().height() - 400.0)
+        .max_height(ctx.viewport_rect().height() - 400.0)
         .show(ui, |ui| {
             for iter in followed.iter_mut() {
                 if iter.1.is_none() {
